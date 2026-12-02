@@ -1568,6 +1568,7 @@ function GcettsTournamentApp() {
   const [logoUrlDraft, setLogoUrlDraft] = useState('');
   const [selectedEditTeamId, setSelectedEditTeamId] = useState('A');
   const [confirmResetModal, setConfirmResetModal] = useState(false);
+  const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
   const [teamDrafts, setTeamDrafts] = useState(() => cloneOfficialTeams());
   const [hasUnsavedTeamChanges, setHasUnsavedTeamChanges] = useState(false);
   const [teamSavedBanner, setTeamSavedBanner] = useState('');
@@ -2602,6 +2603,219 @@ function GcettsTournamentApp() {
     showToast('New match started! Select batters & bowler when play begins.', 'success');
   };
 
+  const handleResetCurrentMatchOnly = () => {
+    const firstBat = match.innings[0]?.battingTeamId || match.team1Id || 'A';
+    const firstBowl = match.innings[0]?.bowlingTeamId || match.team2Id || 'B';
+    const fresh = createInitialMatch(firstBat, firstBowl, match.oversLimit || 8);
+    fresh.title = match.title || 'Match 1 • GCETTS 8-Over League';
+    fresh.team1Id = match.team1Id || firstBat;
+    fresh.team2Id = match.team2Id || firstBowl;
+    fresh.tossWinnerId = match.tossWinnerId || firstBat;
+    fresh.tossDecision = match.tossDecision || 'bat';
+
+    setMatch(fresh);
+    setScorecardInningsIdx(0);
+    setStrikerInput('');
+    setNonStrikerInput('');
+    setBowlerInput('');
+    setConfirmMatchResetModal(false);
+    showToast('Whole match reset to 0/0 (0.0)! Squads & PIN kept intact.', 'success');
+  };
+
+  const handleExportPdfScoreSheet = () => {
+    const inn1 = match.innings[0];
+    const inn2 = match.innings[1];
+    const bat1 = teams.find((t) => t.id === inn1?.battingTeamId);
+    const bowl1 = teams.find((t) => t.id === inn1?.bowlingTeamId);
+    const bat2 = teams.find((t) => t.id === inn2?.battingTeamId);
+    const bowl2 = teams.find((t) => t.id === inn2?.bowlingTeamId);
+
+    const escapeHtml = (str) =>
+      String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const renderInningsSection = (inn, batTeam, bowlTeam, label) => {
+      if (!inn) return '';
+      const totalExtras = (inn.extras?.wd || 0) + (inn.extras?.nb || 0) + (inn.extras?.b || 0) + (inn.extras?.lb || 0);
+      const batRows = (inn.battingOrder || []).length
+        ? inn.battingOrder
+            .map((bName) => {
+              const st = inn.batters[bName] || {};
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(bName)}</strong><br/><span style="color:#64748b;font-size:10px;">${escapeHtml(st.dismissal || 'not out')}</span></td>
+                  <td style="text-align:right;font-weight:700;">${st.runs ?? 0}</td>
+                  <td style="text-align:right;">${st.balls ?? 0}</td>
+                  <td style="text-align:right;">${st.fours ?? 0}</td>
+                  <td style="text-align:right;">${st.sixes ?? 0}</td>
+                  <td style="text-align:right;">${calcStrikeRate(st.runs, st.balls)}</td>
+                </tr>`;
+            })
+            .join('')
+        : `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">No batting records yet</td></tr>`;
+
+      const bowlRows = (inn.bowlingOrder || []).length
+        ? inn.bowlingOrder
+            .map((bwName) => {
+              const bw = inn.bowlers[bwName] || {};
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(bwName)}</strong></td>
+                  <td style="text-align:right;">${formatOvers(bw.balls)}</td>
+                  <td style="text-align:right;">${bw.runs ?? 0}</td>
+                  <td style="text-align:right;font-weight:700;">${bw.wickets ?? 0}</td>
+                  <td style="text-align:right;">${bw.dots ?? 0}</td>
+                  <td style="text-align:right;">${calcRunRate(bw.runs, bw.balls)}</td>
+                </tr>`;
+            })
+            .join('')
+        : `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">No bowling records yet</td></tr>`;
+
+      const fowRows = (inn.fow || []).length
+        ? inn.fow
+            .map(
+              (fw) => `
+              <tr>
+                <td style="font-weight:700;">${fw.wicketNum}</td>
+                <td>${escapeHtml(fw.player)}</td>
+                <td style="text-align:right;font-weight:700;">${fw.score}/${fw.wicketNum}</td>
+                <td style="text-align:right;">${escapeHtml(fw.overs)} ov</td>
+              </tr>`
+            )
+            .join('')
+        : `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:8px;">No wickets fallen</td></tr>`;
+
+      return `
+        <div class="innings-block">
+          <div class="innings-header">
+            <span>${escapeHtml(label)}: ${escapeHtml(batTeam?.name || 'Team')} Batting</span>
+            <span>${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)} ov • RR ${calcRunRate(inn.runs, inn.legalBalls)})</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="text-align:left;">Batter</th>
+                <th style="text-align:right;">R</th>
+                <th style="text-align:right;">B</th>
+                <th style="text-align:right;">4s</th>
+                <th style="text-align:right;">6s</th>
+                <th style="text-align:right;">SR</th>
+              </tr>
+            </thead>
+            <tbody>${batRows}</tbody>
+          </table>
+          <div class="extras-bar">
+            <span>Extras: <strong>${totalExtras}</strong> (wd ${inn.extras?.wd || 0}, nb ${inn.extras?.nb || 0}, b ${inn.extras?.b || 0}, lb ${inn.extras?.lb || 0})</span>
+            <span><strong>Total: ${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)} ov)</strong></span>
+          </div>
+
+          <div class="two-col">
+            <div>
+              <div class="sub-header">${escapeHtml(bowlTeam?.name || 'Opponent')} Bowling</div>
+              <table>
+                <thead>
+                  <tr>
+                    <th style="text-align:left;">Bowler</th>
+                    <th style="text-align:right;">O</th>
+                    <th style="text-align:right;">R</th>
+                    <th style="text-align:right;">W</th>
+                    <th style="text-align:right;">Dots</th>
+                    <th style="text-align:right;">ECO</th>
+                  </tr>
+                </thead>
+                <tbody>${bowlRows}</tbody>
+              </table>
+            </div>
+            <div>
+              <div class="sub-header">Fall of Wickets (CREX Format)</div>
+              <table>
+                <thead>
+                  <tr>
+                    <th style="text-align:left;">Wkt</th>
+                    <th style="text-align:left;">Batter Out</th>
+                    <th style="text-align:right;">Score</th>
+                    <th style="text-align:right;">Over</th>
+                  </tr>
+                </thead>
+                <tbody>${fowRows}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const resultSummary =
+      match.resultText ||
+      (match.status === 'live'
+        ? `Match In Progress • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`
+        : match.status === 'innings_break'
+        ? `Innings Break • Target ${match.target || (inn1?.runs || 0) + 1}`
+        : 'Official Tournament Match Record');
+
+    const htmlContent = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(match.title)} - Official Score Sheet</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 20px; font-size: 12px; }
+    .doc-header { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .doc-title { font-size: 18px; font-weight: 900; margin: 0; }
+    .doc-sub { font-size: 11px; color: #475569; margin-top: 3px; }
+    .result-banner { background: #ecfdf5; border: 1.5px solid #10b981; color: #065f46; padding: 10px 14px; border-radius: 8px; font-weight: 800; font-size: 13px; margin-bottom: 16px; text-align: center; }
+    .innings-block { border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 18px; overflow: hidden; page-break-inside: avoid; }
+    .innings-header { background: #0f172a; color: #ffffff; padding: 8px 12px; font-weight: 800; display: flex; justify-content: space-between; font-size: 13px; }
+    .sub-header { background: #f1f5f9; color: #0f172a; padding: 6px 10px; font-weight: 800; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; font-size: 11px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; font-size: 10px; text-transform: uppercase; color: #475569; }
+    .extras-bar { background: #f8fafc; padding: 7px 12px; display: flex; justify-content: space-between; font-size: 11px; border-top: 1px solid #cbd5e1; }
+    .two-col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 10px; padding: 8px; background: #ffffff; }
+    .footer-sign { margin-top: 24px; display: flex; justify-content: space-between; font-size: 11px; color: #475569; }
+    @media print { body { margin: 10px; } }
+  </style>
+</head>
+<body>
+  <div class="doc-header">
+    <div>
+      <h1 class="doc-title">GCETTS CRICKET TOURNAMENT • OFFICIAL SCORE SHEET</h1>
+      <div class="doc-sub">Govt. College of Engineering & Textile Technology, Serampore • ${escapeHtml(match.title)} • ${escapeHtml(match.date)} (${match.oversLimit} Overs)</div>
+    </div>
+    <div style="text-align:right;font-size:11px;">
+      <strong>Match ID:</strong> ${escapeHtml(match.id)}<br/>
+      <strong>Status:</strong> ${escapeHtml(match.status.toUpperCase())}
+    </div>
+  </div>
+  <div class="result-banner">MATCH RESULT / STATUS: ${escapeHtml(resultSummary)}</div>
+  ${renderInningsSection(inn1, bat1, bowl1, '1st Innings')}
+  ${renderInningsSection(inn2, bat2, bowl2, '2nd Innings')}
+  <div class="footer-sign">
+    <div>Scorer Signature: _______________________</div>
+    <div>Umpire / Tournament Coordinator: _______________________</div>
+  </div>
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 250);
+    };
+  </script>
+</body>
+</html>`;
+
+    const printWin = window.open('', '_blank', 'width=920,height=780');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(htmlContent);
+      printWin.document.close();
+      showToast('PDF Score Sheet opened! Choose "Save as PDF" in the print dialog.', 'success');
+    } else {
+      showToast('Pop-up blocked — opening browser print dialog instead.', 'info');
+      window.print();
+    }
+  };
+
   const handleUpdateTeamName = (teamId, newName) => {
     setTeamDrafts((prev) => prev.map((t) => (t.id === teamId ? { ...t, name: newName } : t)));
     setHasUnsavedTeamChanges(true);
@@ -3044,8 +3258,15 @@ function GcettsTournamentApp() {
           <div className="no-print flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={handleExportPdfScoreSheet}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow transition hover:bg-emerald-400 sm:flex-none"
+            >
+              <PrinterIcon className="h-4 w-4" /> Download PDF Score Sheet
+            </button>
+            <button
+              type="button"
               onClick={() => handleCopyShareLink('scorecard-top', publicScorecardLink, 'Public Scorecard Link')}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25 sm:flex-none"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25"
             >
               {copiedKey === 'scorecard-top' ? (
                 <>
@@ -3057,13 +3278,22 @@ function GcettsTournamentApp() {
                 </>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-slate-700"
-            >
-              <PrinterIcon className="h-4 w-4" /> Print
-            </button>
+          </div>
+        </div>
+
+        {/* MATCH RESULT / STATUS BANNER ON SCORECARD */}
+        <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/15 via-slate-900 to-slate-900 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-black uppercase tracking-wider text-emerald-400">
+              {match.title} • {match.date}
+            </span>
+            <span className="font-black text-white">
+              {match.resultText
+                ? `🏆 ${match.resultText}`
+                : match.status === 'innings_break'
+                ? `Target: ${match.target} runs`
+                : `Live • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`}
+            </span>
           </div>
         </div>
 
@@ -3152,23 +3382,55 @@ function GcettsTournamentApp() {
           </div>
         </div>
 
-        {inn.fow.length > 0 && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-            <h4 className="mb-2.5 text-xs font-black uppercase tracking-wider text-rose-400">
+        {/* CREX-STYLE FALL OF WICKETS COLUMN TABLE */}
+        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+            <h4 className="text-xs font-black uppercase tracking-wider text-rose-400">
               Fall of Wickets
             </h4>
-            <div className="flex flex-wrap gap-2 text-xs">
-              {inn.fow.map((fw) => (
-                <div key={fw.wicketNum} className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5">
-                  <strong className="text-rose-300">
-                    {fw.score}-{fw.wicketNum}
-                  </strong>{' '}
-                  (<PlayerLink name={fw.player} className="text-xs" />, {fw.overs} ov)
-                </div>
-              ))}
-            </div>
+            <span className="text-[11px] font-bold text-slate-400">
+              {inn.fow.length} Wicket{inn.fow.length === 1 ? '' : 's'}
+            </span>
           </div>
-        )}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[360px] text-left text-xs">
+              <thead className="border-b border-slate-800 bg-slate-950/40 text-[10px] uppercase text-slate-400">
+                <tr>
+                  <th className="px-3.5 py-2.5">Wkt</th>
+                  <th className="px-2 py-2.5">Batter Out</th>
+                  <th className="px-2 py-2.5 text-right">Score</th>
+                  <th className="px-3.5 py-2.5 text-right">Over</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {inn.fow.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" className="px-4 py-5 text-center text-slate-500">
+                      No wickets have fallen in this innings yet.
+                    </td>
+                  </tr>
+                ) : (
+                  inn.fow.map((fw) => (
+                    <tr key={fw.wicketNum} className="hover:bg-slate-800/40">
+                      <td className="px-3.5 py-2.5 font-mono font-black text-rose-400">
+                        #{fw.wicketNum}
+                      </td>
+                      <td className="px-2 py-2.5">
+                        <PlayerLink name={fw.player} className="text-xs" />
+                      </td>
+                      <td className="px-2 py-2.5 text-right font-mono font-black text-white">
+                        {fw.score}-{fw.wicketNum}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono text-slate-300">
+                        {fw.overs} ov
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
 
         <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
           <div className="border-b border-slate-800 bg-slate-950/70 px-4 py-3">
@@ -3519,6 +3781,13 @@ function GcettsTournamentApp() {
                     Finish & Save to Points Table
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setConfirmMatchResetModal(true)}
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-black text-rose-300 hover:bg-rose-500/25"
+                >
+                  Reset Whole Match
+                </button>
               </div>
             </div>
 
@@ -4486,7 +4755,41 @@ function GcettsTournamentApp() {
         </div>
       )}
 
-      {/* RESET CONFIRMATION MODAL */}
+      {/* RESET WHOLE MATCH CONFIRMATION MODAL */}
+      {confirmMatchResetModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
+          onClick={() => setConfirmMatchResetModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-rose-500/40 bg-slate-900 p-5 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-black text-rose-400">Reset Whole Match?</h3>
+            <p className="mt-2 text-xs text-slate-300">
+              This resets both innings of the current match back to <strong>0/0 (0.0 ov)</strong> and clears current ball-by-ball commentary. Your Teams A–E squads, completed tournament history, and Admin PIN will stay saved.
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmMatchResetModal(false)}
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleResetCurrentMatchOnly}
+                className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
+              >
+                Reset Match
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RESET ALL TOURNAMENT DATA CONFIRMATION MODAL */}
       {confirmResetModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
