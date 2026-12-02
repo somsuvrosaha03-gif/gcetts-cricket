@@ -844,7 +844,8 @@ const CricketStadium = ({
   bowlingColor = '#ffb703',
   activePopup,
   battingTeamName,
-  bowlingTeamName
+  bowlingTeamName,
+  isLightTheme = false
 }) => {
   const [isFullScreen, setIsFullScreen] = useState(false);
   const stadiumContainerRef = useRef(null);
@@ -1037,7 +1038,9 @@ const CricketStadium = ({
 
       {/* CRICKET STADIUM FIELD & CROWD GALLERY VIEW */}
       <div
-        className={`relative flex select-none items-center justify-center bg-slate-950 ${
+        className={`relative flex select-none items-center justify-center ${
+          isLightTheme ? 'bg-[#e6eef8]' : 'bg-slate-950'
+        } ${
           isFullScreen ? 'h-full w-full flex-1' : 'aspect-[16/9] w-full'
         }`}
       >
@@ -1052,10 +1055,20 @@ const CricketStadium = ({
               <stop offset="65%" stopColor="#0f172a" />
               <stop offset="100%" stopColor="#020617" />
             </radialGradient>
+            <linearGradient id="stadiumMorningSky" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#fef3c7" />
+              <stop offset="45%" stopColor="#bae6fd" />
+              <stop offset="100%" stopColor="#e2e8f0" />
+            </linearGradient>
+            <linearGradient id="morningSunlightBeam" x1="0%" y1="0%" x2="85%" y2="95%">
+              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.48" />
+              <stop offset="50%" stopColor="#fef9c3" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+            </linearGradient>
             <radialGradient id="turfGlow" cx="50%" cy="50%" r="52%">
-              <stop offset="0%" stopColor="#22c55e" />
-              <stop offset="62%" stopColor="#15803d" />
-              <stop offset="100%" stopColor="#14532d" />
+              <stop offset="0%" stopColor={isLightTheme ? '#4ade80' : '#22c55e'} />
+              <stop offset="62%" stopColor={isLightTheme ? '#22c55e' : '#15803d'} />
+              <stop offset="100%" stopColor={isLightTheme ? '#16a34a' : '#14532d'} />
             </radialGradient>
             <radialGradient id="floodHalo" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stopColor="#ffb703" stopOpacity="0.88" />
@@ -1072,21 +1085,20 @@ const CricketStadium = ({
             </clipPath>
           </defs>
 
-          <rect x="0" y="0" width="800" height="450" fill="url(#stadiumNightSky)" />
-          <ellipse cx="400" cy="232" rx="394" ry="215" fill="#1e293b" stroke="#334155" strokeWidth="3" />
-          <ellipse cx="400" cy="232" rx="386" ry="209" fill="#0f172a" stroke="#475569" strokeWidth="1.5" />
+          <rect x="0" y="0" width="800" height="450" fill={isLightTheme ? 'url(#stadiumMorningSky)' : 'url(#stadiumNightSky)'} />
+          <ellipse cx="400" cy="232" rx="394" ry="215" fill={isLightTheme ? '#5b4461' : '#1e293b'} stroke={isLightTheme ? '#3b2a3f' : '#334155'} strokeWidth="3" />
+          <ellipse cx="400" cy="232" rx="386" ry="209" fill={isLightTheme ? '#3b2a3f' : '#0f172a'} stroke={isLightTheme ? '#7e6385' : '#475569'} strokeWidth="1.5" />
           <ellipse
             cx="400"
             cy="232"
             rx="344"
             ry="186"
-            fill="#1e293b"
+            fill={isLightTheme ? '#4f3854' : '#1e293b'}
             stroke={isExcited ? '#ffb703' : '#fb8500'}
             strokeWidth={isExcited ? '4.5' : '2.5'}
           />
-          <ellipse cx="400" cy="232" rx="338" ry="182" fill="#0b1220" stroke="#334155" strokeWidth="1" />
+          <ellipse cx="400" cy="232" rx="338" ry="182" fill={isLightTheme ? '#2f2033' : '#0b1220'} stroke={isLightTheme ? '#5b4461' : '#334155'} strokeWidth="1" />
 
-          {/* PACKED CROWD GALLERY */}
           <g className={isExcited ? 'gcetts-crowd-cheer' : ''}>
             {spectators.map((fan) => (
               <g key={fan.id}>
@@ -1096,7 +1108,7 @@ const CricketStadium = ({
                     x1={fan.x + 1.5}
                     y1={fan.y}
                     x2={fan.x + 3.5}
-                    y2={fan.y - (isExcited ? 10 : 6)}
+                    y2={fan.y - (isExcited ? 9 : 6)}
                     stroke={isExcited ? '#ffb703' : '#fb8500'}
                     strokeWidth="1.4"
                   />
@@ -1142,6 +1154,15 @@ const CricketStadium = ({
           />
 
           <ellipse cx="400" cy="232" rx="264" ry="140" fill="url(#turfGlow)" />
+
+          {/* MORNING SUNLIGHT RAYS FALLING ON THE GROUND IN LIGHT MODE */}
+          {isLightTheme && (
+            <g clipPath="url(#groundClip)" className="pointer-events-none">
+              <ellipse cx="400" cy="232" rx="264" ry="140" fill="url(#morningSunlightBeam)" />
+              <polygon points="100,60 280,60 460,390 230,390" fill="#fef9c3" opacity="0.22" />
+              <polygon points="320,60 470,60 640,390 490,390" fill="#fde68a" opacity="0.16" />
+            </g>
+          )}
 
           <g clipPath="url(#groundClip)" opacity="0.16">
             {Array.from({ length: 14 }).map((_, idx) => (
@@ -1261,14 +1282,23 @@ const CricketStadium = ({
             { x: 64, y: 58 }, { x: 736, y: 58 }, { x: 64, y: 392 }, { x: 736, y: 392 }
           ].map((tower, idx) => (
             <g key={idx}>
-              <circle cx={tower.x} cy={tower.y} r="44" fill="url(#floodHalo)" />
-              <rect x={tower.x - 14} y={tower.y - 8} width="28" height="16" rx="4" fill="#1e293b" stroke="#ffb703" strokeWidth="1.5" />
-              <circle cx={tower.x - 7} cy={tower.y - 2} r="2.3" fill="#ffb703" />
-              <circle cx={tower.x} cy={tower.y - 2} r="2.3" fill="#ffb703" />
-              <circle cx={tower.x + 7} cy={tower.y - 2} r="2.3" fill="#ffb703" />
-              <circle cx={tower.x - 7} cy={tower.y + 3.5} r="2.3" fill="#ffb703" />
-              <circle cx={tower.x} cy={tower.y + 3.5} r="2.3" fill="#ffb703" />
-              <circle cx={tower.x + 7} cy={tower.y + 3.5} r="2.3" fill="#ffb703" />
+              {!isLightTheme && <circle cx={tower.x} cy={tower.y} r="44" fill="url(#floodHalo)" />}
+              <rect
+                x={tower.x - 14}
+                y={tower.y - 8}
+                width="28"
+                height="16"
+                rx="4"
+                fill={isLightTheme ? '#cbd5e1' : '#1e293b'}
+                stroke={isLightTheme ? '#3b2a3f' : '#ffb703'}
+                strokeWidth="1.5"
+              />
+              <circle cx={tower.x - 7} cy={tower.y - 2} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
+              <circle cx={tower.x} cy={tower.y - 2} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
+              <circle cx={tower.x + 7} cy={tower.y - 2} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
+              <circle cx={tower.x - 7} cy={tower.y + 3.5} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
+              <circle cx={tower.x} cy={tower.y + 3.5} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
+              <circle cx={tower.x + 7} cy={tower.y + 3.5} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
             </g>
           ))}
 
@@ -1395,6 +1425,7 @@ const PlayerProfileModal = ({
 }) => {
   const [animMode, setAnimMode] = useState('bat');
   const [swingBurst, setSwingBurst] = useState(false);
+  const [statPulse, setStatPulse] = useState(null); // 'bat' | 'bowl' | null
 
   const jerseyColor = team?.color || '#fb8500';
 
@@ -1409,9 +1440,17 @@ const PlayerProfileModal = ({
     return badges;
   }, [stats]);
 
-  const triggerInteractiveAction = () => {
+  const triggerInteractiveAction = (modeOverride) => {
+    const targetMode = modeOverride || animMode;
     setSwingBurst(true);
+    setStatPulse(targetMode);
     setTimeout(() => setSwingBurst(false), 650);
+    setTimeout(() => setStatPulse(null), 950);
+  };
+
+  const handleSelectMode = (modeId) => {
+    setAnimMode(modeId);
+    triggerInteractiveAction(modeId);
   };
 
   return (
@@ -1442,10 +1481,28 @@ const PlayerProfileModal = ({
             <div className="flex flex-col items-center">
               <button
                 type="button"
-                onClick={triggerInteractiveAction}
+                onClick={() => triggerInteractiveAction()}
                 title="Tap character to trigger action"
                 className="relative flex h-40 w-40 items-center justify-center overflow-hidden rounded-2xl border border-[#ffb703]/40 bg-slate-950/85 shadow-inner sm:h-44 sm:w-44"
               >
+                {/* SUBTLE CORNER STAT POP-UP BADGE (DOES NOT COVER CHARACTER FACE) */}
+                {statPulse === 'bat' && (
+                  <span
+                    key={`bat-${stats.runs}`}
+                    className="crex-subtle-pop pointer-events-none absolute right-2 top-2 z-10 rounded-full border border-[#fb8500]/70 bg-slate-900/95 px-2.5 py-0.5 text-[10px] font-black text-[#ffb703] shadow-md"
+                  >
+                    🏏 {stats.runs} Runs
+                  </span>
+                )}
+                {statPulse === 'bowl' && stats.wickets > 0 && (
+                  <span
+                    key={`bowl-${stats.wickets}`}
+                    className="crex-subtle-pop pointer-events-none absolute right-2 top-2 z-10 rounded-full border border-[#ffb703]/70 bg-slate-900/95 px-2.5 py-0.5 text-[10px] font-black text-[#fb8500] shadow-md"
+                  >
+                    🎯 {stats.wickets} Wkt{stats.wickets === 1 ? '' : 's'}
+                  </span>
+                )}
+
                 <svg viewBox="0 0 200 200" className="h-36 w-36 sm:h-40 sm:w-40">
                   <circle cx="100" cy="105" r="72" fill={jerseyColor} opacity="0.13" />
                   <ellipse cx="100" cy="176" rx="44" ry="9" fill="#020617" opacity="0.7" />
@@ -1512,7 +1569,7 @@ const PlayerProfileModal = ({
                   <button
                     key={mode.id}
                     type="button"
-                    onClick={() => setAnimMode(mode.id)}
+                    onClick={() => handleSelectMode(mode.id)}
                     className={`rounded-lg px-3 py-1.5 text-[10px] font-black uppercase transition ${
                       animMode === mode.id
                         ? 'bg-[#fb8500] text-slate-950'
@@ -1554,11 +1611,23 @@ const PlayerProfileModal = ({
 
               {/* PRIMARY PLAYER STATS: RUNS, WICKETS, 4S, 6S & AWARDS */}
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                <div className="rounded-xl border border-[#fb8500]/40 bg-slate-950/85 p-2.5 text-center">
+                <div
+                  className={`rounded-xl border bg-slate-950/85 p-2.5 text-center transition-all duration-300 ${
+                    statPulse === 'bat'
+                      ? 'crex-subtle-pop border-[#ffb703] ring-2 ring-[#fb8500]/50'
+                      : 'border-[#fb8500]/40'
+                  }`}
+                >
                   <div className="text-[10px] font-bold uppercase text-slate-400">Total Runs</div>
                   <div className="mt-0.5 text-lg font-black text-[#fb8500] sm:text-xl">{stats.runs}</div>
                 </div>
-                <div className="rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center">
+                <div
+                  className={`rounded-xl border bg-slate-950/85 p-2.5 text-center transition-all duration-300 ${
+                    statPulse === 'bowl' && stats.wickets > 0
+                      ? 'crex-subtle-pop border-[#fb8500] ring-2 ring-[#ffb703]/50'
+                      : 'border-[#ffb703]/40'
+                  }`}
+                >
                   <div className="text-[10px] font-bold uppercase text-slate-400">Wickets Taken</div>
                   <div className="mt-0.5 text-lg font-black text-[#ffb703] sm:text-xl">{stats.wickets}</div>
                 </div>
@@ -2301,8 +2370,19 @@ function GcettsTournamentApp() {
       matchLog: []
     };
 
-    const allMatches = [...history, match];
+    // Deduplicate matches by ID so completed matches in both `history` and active `match` are counted once
+    const uniqueMatchesMap = new Map();
+    history.forEach((m) => {
+      if (m && m.id) uniqueMatchesMap.set(m.id, m);
+    });
+    if (match && match.id) {
+      uniqueMatchesMap.set(match.id, match);
+    }
+    const allMatches = Array.from(uniqueMatchesMap.values());
+
     allMatches.forEach((m) => {
+      let matchEntry = null;
+
       (m.innings || []).forEach((inn) => {
         Object.entries(inn.batters || {}).forEach(([bName, bStats]) => {
           if (normalizePlayerName(bName) === target) {
@@ -2314,16 +2394,28 @@ function GcettsTournamentApp() {
             if (!bStats.isOut) agg.notOuts += 1;
             if ((bStats.runs || 0) > agg.highestScore) agg.highestScore = bStats.runs || 0;
 
-            agg.matchLog.push({
-              matchId: m.id,
-              matchTitle: m.title || 'GCETTS Match',
-              statusLabel: bStats.dismissal || 'not out',
-              runs: bStats.runs || 0,
-              balls: bStats.balls || 0,
-              fours: bStats.fours || 0,
-              sixes: bStats.sixes || 0,
-              isOut: Boolean(bStats.isOut)
-            });
+            if (!matchEntry) {
+              matchEntry = {
+                matchId: m.id,
+                matchTitle: m.title || 'GCETTS Match',
+                statusLabel: bStats.dismissal || 'not out',
+                runs: bStats.runs || 0,
+                balls: bStats.balls || 0,
+                fours: bStats.fours || 0,
+                sixes: bStats.sixes || 0,
+                isOut: Boolean(bStats.isOut),
+                wickets: 0,
+                runsConceded: 0,
+                ballsBowled: 0
+              };
+            } else {
+              matchEntry.runs += bStats.runs || 0;
+              matchEntry.balls += bStats.balls || 0;
+              matchEntry.fours += bStats.fours || 0;
+              matchEntry.sixes += bStats.sixes || 0;
+              matchEntry.isOut = Boolean(bStats.isOut);
+              matchEntry.statusLabel = bStats.dismissal || matchEntry.statusLabel;
+            }
           }
         });
         Object.entries(inn.bowlers || {}).forEach(([bwName, bwStats]) => {
@@ -2339,9 +2431,33 @@ function GcettsTournamentApp() {
               agg.bestRuns = r;
               agg.bestBowling = `${w}/${r}`;
             }
+
+            if (!matchEntry) {
+              matchEntry = {
+                matchId: m.id,
+                matchTitle: m.title || 'GCETTS Match',
+                statusLabel: 'Did not bat',
+                runs: 0,
+                balls: 0,
+                fours: 0,
+                sixes: 0,
+                isOut: false,
+                wickets: w,
+                runsConceded: r,
+                ballsBowled: bwStats.balls || 0
+              };
+            } else {
+              matchEntry.wickets += w;
+              matchEntry.runsConceded += r;
+              matchEntry.ballsBowled += bwStats.balls || 0;
+            }
           }
         });
       });
+
+      if (matchEntry) {
+        agg.matchLog.push(matchEntry);
+      }
     });
 
     return agg;
@@ -3437,6 +3553,7 @@ function GcettsTournamentApp() {
           activePopup={activePopup}
           battingTeamName={battingTeam.name}
           bowlingTeamName={bowlingTeam.name}
+          isLightTheme={isLightTheme}
         />
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -4886,6 +5003,11 @@ function GcettsTournamentApp() {
           0%, 100% { transform: translateY(0px) scale(1); }
           50% { transform: translateY(-10px) scale(1.03); }
         }
+        @keyframes crexSubtlePop {
+          0% { transform: translateY(5px) scale(0.92); opacity: 0.25; }
+          55% { transform: translateY(-2px) scale(1.04); opacity: 1; }
+          100% { transform: translateY(0px) scale(1); opacity: 1; }
+        }
         .gcetts-bat-swing { animation: gcettsBatSwing 0.85s ease-in-out infinite; transform-origin: 400px 206px; }
         .gcetts-bowl-arm { animation: gcettsBowlArm 1.15s ease-in-out infinite; transform-origin: 416px 256px; }
         .gcetts-crowd-cheer { animation: gcettsCrowdBounce 0.45s ease-in-out infinite; }
@@ -4898,6 +5020,7 @@ function GcettsTournamentApp() {
         .crex-bat-anim { animation: crexBatHit 1.2s ease-in-out infinite; transform-origin: 112px 116px; }
         .crex-bowl-anim { animation: crexBowlSpin 1.1s linear infinite; transform-origin: 114px 104px; }
         .crex-celebrate-anim { animation: crexCelebrateJump 0.85s ease-in-out infinite; }
+        .crex-subtle-pop { animation: crexSubtlePop 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
         .gcetts-light-theme .bg-slate-950,
         .gcetts-light-theme .bg-\\[\\#1a121d\\] { background-color: #f6f1f7 !important; }
         .gcetts-light-theme .bg-slate-950\\/95,
