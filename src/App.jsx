@@ -2165,6 +2165,7 @@ function GcettsTournamentApp() {
   const [confirmResetModal, setConfirmResetModal] = useState(false);
   const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
   const [showStartMatchConfirmModal, setShowStartMatchConfirmModal] = useState(false);
+  const [selectedMatchNumber, setSelectedMatchNumber] = useState('');
   const [squadSavedBanner, setSquadSavedBanner] = useState('');
 
   const showToast = (msg, type = 'info') => {
@@ -3228,12 +3229,50 @@ function GcettsTournamentApp() {
     showToast('2nd Innings is LIVE! Pick opening batters & bowler from dropdown.', 'success');
   };
 
+  const updateArchivedScorecardField = (inningsIndex, section, playerName, field, value) => {
+    if (!isAdminUnlocked || !editingHistoryMatchId) {
+      showToast('Admin access is required to edit a saved scorecard.', 'error');
+      return;
+    }
+    setMatch((prev) => {
+      const next = JSON.parse(JSON.stringify(prev));
+      const innings = next.innings?.[inningsIndex];
+      if (!innings) return prev;
+      if (section === 'summary') {
+        const numeric = Number(value);
+        innings[field] = Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
+      } else {
+        const record = innings[section]?.[playerName];
+        if (!record) return prev;
+        if (field === 'isOut') {
+          record.isOut = Boolean(value);
+          if (!record.isOut) record.dismissal = 'not out';
+        } else if (field === 'dismissal') {
+          record.dismissal = String(value);
+        } else {
+          const numeric = Number(value);
+          record[field] = Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
+        }
+      }
+      return next;
+    });
+  };
+
+  const updateArchivedExtra = (inningsIndex, extraKey, value) => {
+    if (!isAdminUnlocked || !editingHistoryMatchId) return;
+    setMatch((prev) => {
+      const next = JSON.parse(JSON.stringify(prev));
+      next.innings[inningsIndex].extras[extraKey] = Math.max(0, Number(value) || 0);
+      return next;
+    });
+  };
+
   const handleFinishAndArchiveMatch = () => {
     const inn1 = match.innings[0];
     const inn2 = match.innings[1];
     const t1 = teams.find((t) => t.id === inn1.battingTeamId);
     const t2 = teams.find((t) => t.id === inn2.battingTeamId);
-    let finalResult = match.resultText;
+    let finalResult = editingHistoryMatchId ? '' : match.resultText;
     if (!finalResult) {
       if (inn1.runs > inn2.runs) finalResult = `${t1?.name || 'Team 1'} won by ${inn1.runs - inn2.runs} runs`;
       else if (inn2.runs > inn1.runs) finalResult = `${t2?.name || 'Team 2'} won by ${10 - inn2.wickets} wickets`;
@@ -3298,6 +3337,7 @@ function GcettsTournamentApp() {
       showToast('Please select two different teams!', 'error');
       return;
     }
+    setSelectedMatchNumber(String(nextMatchNumber));
     setShowStartMatchConfirmModal(true);
   };
 
@@ -3310,8 +3350,17 @@ function GcettsTournamentApp() {
         : setupTeam1;
     const firstBowl = firstBat === setupTeam1 ? setupTeam2 : setupTeam1;
 
+    const chosenMatchNumber = Number(selectedMatchNumber || nextMatchNumber);
+    const numberAlreadyUsed = [...history, match].some((item) => {
+      const found = String(item?.title || '').match(/^Match\s+(\d+)/i);
+      return found && Number(found[1]) === chosenMatchNumber;
+    });
+    if (!Number.isInteger(chosenMatchNumber) || chosenMatchNumber < 2 || numberAlreadyUsed) {
+      showToast('Please select an unused match number.', 'error');
+      return;
+    }
     const fresh = createInitialMatch(firstBat, firstBowl, Number(setupOvers) || 8);
-    fresh.title = `Match ${nextMatchNumber} • ${Number(setupOvers) || 8}-Over League`;
+    fresh.title = `Match ${chosenMatchNumber} • ${Number(setupOvers) || 8}-Over League`;
     fresh.team1Id = setupTeam1;
     fresh.team2Id = setupTeam2;
     fresh.tossWinnerId = setupTossWinner;
@@ -3339,7 +3388,7 @@ function GcettsTournamentApp() {
     setScorecardInningsIdx(0);
     setAdminSubTab('scorer');
     setShowStartMatchConfirmModal(false);
-    showToast(`Previous match saved. Match ${nextMatchNumber} started!`, 'success');
+    showToast(`Previous match saved. Match ${chosenMatchNumber} started!`, 'success');
   };
 
   const handleUpdateTeamName = (teamId, newName) => {
@@ -4348,9 +4397,9 @@ function GcettsTournamentApp() {
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => { setSelectedHistoryMatch(m); setScorecardInningsIdx(0); setActivePage('scorecard'); }} className="rounded-lg border border-[#fb8500]/40 bg-[#3b2a3f] px-3 py-2 text-[11px] font-black text-white hover:bg-[#fb8500] hover:text-slate-950">View Scorecard</button>
                     <button type="button" onClick={() => handleDownloadScorecardPdf(m)} className="rounded-lg border border-[#ffb703]/40 bg-[#ffb703]/10 px-3 py-2 text-[11px] font-black text-[#ffb703] hover:bg-[#ffb703] hover:text-slate-950">Download PDF</button>
-                    {!isPublicViewOnly && (
+                    {isAdminUnlocked && !isPublicViewOnly && (
                       <>
-                        <button type="button" onClick={() => { setMatchBeforeHistoryEdit(match); setMatch({ ...m, status: 'live' }); setEditingHistoryMatchId(m.id); setSelectedHistoryMatch(null); setScorecardInningsIdx(0); setAdminSubTab('scorer'); setActivePage('admin'); showToast('Manual edit enabled for this archived match.', 'info'); }} className="rounded-lg border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-[11px] font-black text-sky-300 hover:bg-sky-500 hover:text-white">Edit</button>
+                        <button type="button" onClick={() => { if (!isAdminUnlocked || isPublicViewOnly) { showToast('Admin access is required to edit a saved match.', 'error'); return; } setMatchBeforeHistoryEdit(match); setMatch({ ...m, status: 'live' }); setEditingHistoryMatchId(m.id); setSelectedHistoryMatch(null); setScorecardInningsIdx(0); setAdminSubTab('scorer'); setActivePage('admin'); showToast('Manual edit enabled for this archived match.', 'info'); }} className="rounded-lg border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-[11px] font-black text-sky-300 hover:bg-sky-500 hover:text-white">Edit</button>
                         <button type="button" onClick={() => { if (window.confirm(`Delete “${m.title || 'this match'}” from Match History? This cannot be undone.`)) { setHistory((prev) => prev.filter((item) => item.id !== m.id)); if (selectedHistoryMatch?.id === m.id) setSelectedHistoryMatch(null); showToast('Match deleted from history.', 'success'); } }} className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] font-black text-rose-300 hover:bg-rose-500 hover:text-white">Delete</button>
                       </>
                     )}
@@ -4504,6 +4553,78 @@ function GcettsTournamentApp() {
 
         {adminSubTab === 'scorer' && (
           <div className="space-y-4">
+            {editingHistoryMatchId && (
+              <section className="rounded-2xl border border-sky-400/40 bg-sky-950/20 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-sky-200">Manual Scorecard Editor • {match.title}</h3>
+                    <p className="mt-1 text-xs text-slate-300">Admin-only editing. Change any batter's runs, balls, fours, sixes, dismissal, or any bowler's figures. Innings totals and extras can also be corrected.</p>
+                  </div>
+                  <span className="rounded-full bg-sky-400/15 px-2.5 py-1 text-[10px] font-black uppercase text-sky-200">Admin edit mode</span>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {(match.innings || []).map((inn, inningsIndex) => {
+                    const battingSide = teams.find((team) => team.id === inn.battingTeamId);
+                    const bowlingSide = teams.find((team) => team.id === inn.bowlingTeamId);
+                    const numericInput = (label, value, onChange, width = 'w-20') => (
+                      <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-400">
+                        {label}
+                        <input type="number" min="0" value={value ?? 0} onChange={(event) => onChange(event.target.value)} className={`${width} rounded-lg border border-sky-400/25 bg-[#1a121d] px-2 py-1.5 text-xs font-black text-white outline-none focus:border-sky-300`} />
+                      </label>
+                    );
+                    return (
+                      <details key={`manual-edit-${inningsIndex}`} open className="rounded-xl border border-white/10 bg-[#1a121d]/80 p-3">
+                        <summary className="cursor-pointer text-xs font-black text-white">{inningsIndex + 1}{inningsIndex === 0 ? 'st' : 'nd'} Innings — {battingSide?.name || inn.battingTeamId || 'Batting team'} vs {bowlingSide?.name || inn.bowlingTeamId || 'Bowling team'}</summary>
+                        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {numericInput('Team runs', inn.runs, (v) => updateArchivedScorecardField(inningsIndex, 'summary', null, 'runs', v))}
+                          {numericInput('Wickets', inn.wickets, (v) => updateArchivedScorecardField(inningsIndex, 'summary', null, 'wickets', v))}
+                          {numericInput('Legal balls', inn.legalBalls, (v) => updateArchivedScorecardField(inningsIndex, 'summary', null, 'legalBalls', v))}
+                          {numericInput('Wides', inn.extras?.wd, (v) => updateArchivedExtra(inningsIndex, 'wd', v))}
+                          {numericInput('No balls', inn.extras?.nb, (v) => updateArchivedExtra(inningsIndex, 'nb', v))}
+                          {numericInput('Byes', inn.extras?.b, (v) => updateArchivedExtra(inningsIndex, 'b', v))}
+                          {numericInput('Leg byes', inn.extras?.lb, (v) => updateArchivedExtra(inningsIndex, 'lb', v))}
+                        </div>
+                        <h4 className="mt-4 text-[11px] font-black uppercase tracking-wider text-[#ffb703]">Batting figures</h4>
+                        <div className="mt-2 space-y-2">
+                          {Object.entries(inn.batters || {}).map(([playerName, stats]) => (
+                            <div key={playerName} className="rounded-lg border border-white/10 bg-white/[0.03] p-2">
+                              <div className="mb-2 text-xs font-black text-white">{playerName}</div>
+                              <div className="flex flex-wrap items-end gap-2">
+                                {numericInput('Runs', stats.runs, (v) => updateArchivedScorecardField(inningsIndex, 'batters', playerName, 'runs', v), 'w-16')}
+                                {numericInput('Balls', stats.balls, (v) => updateArchivedScorecardField(inningsIndex, 'batters', playerName, 'balls', v), 'w-16')}
+                                {numericInput('Fours', stats.fours, (v) => updateArchivedScorecardField(inningsIndex, 'batters', playerName, 'fours', v), 'w-16')}
+                                {numericInput('Sixes', stats.sixes, (v) => updateArchivedScorecardField(inningsIndex, 'batters', playerName, 'sixes', v), 'w-16')}
+                                <label className="flex items-center gap-1.5 pb-2 text-[10px] font-bold text-slate-300"><input type="checkbox" checked={!!stats.isOut} onChange={(e) => updateArchivedScorecardField(inningsIndex, 'batters', playerName, 'isOut', e.target.checked)} /> Out</label>
+                                <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-[10px] font-bold text-slate-400">Dismissal
+                                  <input value={stats.dismissal || (stats.isOut ? '' : 'not out')} onChange={(e) => updateArchivedScorecardField(inningsIndex, 'batters', playerName, 'dismissal', e.target.value)} className="rounded-lg border border-sky-400/25 bg-[#1a121d] px-2 py-1.5 text-xs text-white outline-none focus:border-sky-300" />
+                                </label>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <h4 className="mt-4 text-[11px] font-black uppercase tracking-wider text-[#ffb703]">Bowling figures</h4>
+                        <div className="mt-2 space-y-2">
+                          {Object.entries(inn.bowlers || {}).map(([playerName, stats]) => (
+                            <div key={playerName} className="rounded-lg border border-white/10 bg-white/[0.03] p-2">
+                              <div className="mb-2 text-xs font-black text-white">{playerName}</div>
+                              <div className="flex flex-wrap items-end gap-2">
+                                {numericInput('Balls', stats.balls, (v) => updateArchivedScorecardField(inningsIndex, 'bowlers', playerName, 'balls', v), 'w-16')}
+                                {numericInput('Runs', stats.runs, (v) => updateArchivedScorecardField(inningsIndex, 'bowlers', playerName, 'runs', v), 'w-16')}
+                                {numericInput('Wickets', stats.wickets, (v) => updateArchivedScorecardField(inningsIndex, 'bowlers', playerName, 'wickets', v), 'w-16')}
+                                {numericInput('Dots', stats.dots, (v) => updateArchivedScorecardField(inningsIndex, 'bowlers', playerName, 'dots', v), 'w-16')}
+                                {numericInput('Wides', stats.wides, (v) => updateArchivedScorecardField(inningsIndex, 'bowlers', playerName, 'wides', v), 'w-16')}
+                                {numericInput('No balls', stats.noBalls, (v) => updateArchivedScorecardField(inningsIndex, 'bowlers', playerName, 'noBalls', v), 'w-16')}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 text-[10px] text-slate-400">Use “Save Edited Scorecard” above when all corrections are complete. Changes are not applied to the archived record until you save.</p>
+              </section>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/40 bg-[#241928] p-4">
               <div>
                 <div className="text-[11px] font-bold uppercase text-[#fb8500]">
@@ -5750,18 +5871,28 @@ function GcettsTournamentApp() {
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4" onClick={() => setShowStartMatchConfirmModal(false)}>
           <div className="w-full max-w-md rounded-2xl border border-[#fb8500]/40 bg-[#241928] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-[#ffb703]">Confirm new match</div>
-            <h3 className="text-xl font-black text-white">Start Match {nextMatchNumber}?</h3>
+            <h3 className="text-xl font-black text-white">Choose match number</h3>
             <p className="mt-2 text-sm text-slate-300">
-              The current match will be saved automatically in Match History before the new match is created.
+              Select the match number you want to assign. The current match will be saved automatically before the new match is created.
             </p>
+            <label className="mt-4 block text-xs font-bold text-slate-300">Match number
+              <select value={selectedMatchNumber || String(nextMatchNumber)} onChange={(e) => setSelectedMatchNumber(e.target.value)} className="mt-1.5 w-full rounded-xl border border-[#fb8500]/40 bg-[#1a121d] px-3 py-3 text-sm font-black text-white outline-none focus:border-[#ffb703]">
+                {Array.from({ length: Math.max(10, nextMatchNumber + 10) - 1 }, (_, index) => index + 2)
+                  .filter((number) => ![...history, match].some((item) => {
+                    const found = String(item?.title || '').match(/^Match\s+(\d+)/i);
+                    return found && Number(found[1]) === number;
+                  }))
+                  .map((number) => <option key={number} value={String(number)}>Match {number}</option>)}
+              </select>
+            </label>
             <div className="mt-4 rounded-xl border border-[#fb8500]/25 bg-[#1a121d] p-3 text-xs text-slate-300">
-              <div><strong className="text-white">Match:</strong> Match {nextMatchNumber}</div>
+              <div><strong className="text-white">Match:</strong> Match {selectedMatchNumber || nextMatchNumber}</div>
               <div className="mt-1"><strong className="text-white">Teams:</strong> {teams.find((t) => t.id === setupTeam1)?.name || setupTeam1} vs {teams.find((t) => t.id === setupTeam2)?.name || setupTeam2}</div>
               <div className="mt-1"><strong className="text-white">Overs:</strong> {Number(setupOvers) || 8}</div>
             </div>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setShowStartMatchConfirmModal(false)} className="rounded-xl border border-slate-500/40 px-4 py-2.5 text-xs font-black text-slate-300 hover:bg-white/5">Cancel</button>
-              <button type="button" onClick={handleConfirmStartNewMatch} className="rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#ffb703]">Save Previous & Start Match {nextMatchNumber}</button>
+              <button type="button" onClick={handleConfirmStartNewMatch} className="rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#ffb703]">Save Previous & Start Match {selectedMatchNumber || nextMatchNumber}</button>
             </div>
           </div>
         </div>
