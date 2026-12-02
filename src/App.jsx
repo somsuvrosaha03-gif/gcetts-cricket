@@ -922,10 +922,10 @@ const CricketStadium = ({
     }
 
     return (
-      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-center px-3 pt-3 sm:px-4 sm:pt-4">
         <div
           key={activePopup.id}
-          className={`gcetts-pop-banner relative w-full max-w-[270px] overflow-hidden rounded-3xl border bg-gradient-to-br px-5 py-4 text-center backdrop-blur-xl sm:max-w-[330px] sm:px-7 sm:py-5 ${accentBg} ${glowShadow}`}
+          className={`gcetts-pop-banner relative w-full max-w-[240px] overflow-hidden rounded-3xl border bg-gradient-to-br px-4 py-3 text-center backdrop-blur-xl sm:max-w-[290px] sm:px-6 sm:py-4 ${accentBg} ${glowShadow}`}
         >
           <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${topBarGradient}`} />
           <div
@@ -2084,6 +2084,9 @@ function GcettsTournamentApp() {
   const [history, setHistory] = useState(() =>
     Array.isArray(savedState?.history) ? savedState.history : [createDec2CompletedMatch()]
   );
+  const [selectedHistoryMatch, setSelectedHistoryMatch] = useState(null);
+  const [editingHistoryMatchId, setEditingHistoryMatchId] = useState(null);
+  const [matchBeforeHistoryEdit, setMatchBeforeHistoryEdit] = useState(null);
   const [playerAwards, setPlayerAwards] = useState(() => savedState?.playerAwards || {});
   const [customLogoUrl, setCustomLogoUrl] = useState(() => {
     try {
@@ -3230,6 +3233,14 @@ function GcettsTournamentApp() {
       const exists = prev.some((m) => m.id === archived.id);
       return exists ? prev.map((m) => (m.id === archived.id ? archived : m)) : [archived, ...prev];
     });
+    if (editingHistoryMatchId && matchBeforeHistoryEdit) {
+      setMatch(matchBeforeHistoryEdit);
+      setMatchBeforeHistoryEdit(null);
+      setEditingHistoryMatchId(null);
+      setActivePage('history');
+      showToast('Edited scorecard saved to Match History.', 'success');
+      return;
+    }
     showToast('Match completed & Points Table updated!', 'success');
   };
 
@@ -3249,7 +3260,6 @@ function GcettsTournamentApp() {
     fresh.tossDecision = tossDec;
 
     setMatch(fresh);
-    setHistory([]);
     setPlayerAwards({});
     setScorecardInningsIdx(0);
     setStrikerInput('');
@@ -3257,7 +3267,7 @@ function GcettsTournamentApp() {
     setBowlerInput('');
     setActivePopup(null);
     setConfirmMatchResetModal(false);
-    showToast('Match, Scorecard & Points Table reset to 0/0!', 'success');
+    showToast('Current match reset to 0/0. Saved match history is preserved.', 'success');
   };
 
   const handleStartNewMatch = (e) => {
@@ -3281,12 +3291,28 @@ function GcettsTournamentApp() {
     fresh.tossWinnerId = setupTossWinner;
     fresh.tossDecision = setupTossDecision;
 
+    const previousMatch = match;
+    if (previousMatch?.id && Array.isArray(previousMatch.innings) && previousMatch.innings.length) {
+      const hasAnyScore = previousMatch.innings.some((inn) =>
+        Number(inn?.runs || 0) > 0 || Number(inn?.legalBalls || 0) > 0 || Number(inn?.wickets || 0) > 0
+      );
+      const archivedPrevious = {
+        ...previousMatch,
+        status: previousMatch.status === 'completed' ? 'completed' : 'archived',
+        resultText: previousMatch.resultText || (hasAnyScore ? 'Saved before starting a new match' : 'Unplayed match saved')
+      };
+      setHistory((prev) => {
+        const exists = prev.some((item) => item.id === archivedPrevious.id);
+        return exists
+          ? prev.map((item) => (item.id === archivedPrevious.id ? archivedPrevious : item))
+          : [archivedPrevious, ...prev];
+      });
+    }
     setMatch(fresh);
-    setHistory([]);
     setPlayerAwards({});
     setScorecardInningsIdx(0);
     setAdminSubTab('scorer');
-    showToast('New match started & Points Table reset! Select batters & bowler from dropdown.', 'success');
+    showToast('Previous match saved to Match History. New match started!', 'success');
   };
 
   const handleUpdateTeamName = (teamId, newName) => {
@@ -3376,7 +3402,7 @@ function GcettsTournamentApp() {
   // ============================================================================
   // OFFICIAL PDF SCORE SHEET & MATCH RESULT GENERATOR
   // ============================================================================
-  const handleDownloadScorecardPdf = () => {
+  const handleDownloadScorecardPdf = (matchToExport = match) => {
     const escapeHtml = (str) =>
       String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -3513,13 +3539,13 @@ function GcettsTournamentApp() {
       `;
     };
 
-    const inn1 = match.innings[0];
-    const inn2 = match.innings[1];
+    const inn1 = matchToExport.innings[0];
+    const inn2 = matchToExport.innings[1];
     const t1 = teams.find((t) => t.id === inn1?.battingTeamId) || teams[0];
     const t2 = teams.find((t) => t.id === inn2?.battingTeamId) || teams[1];
     const resultSummary =
-      match.resultText ||
-      (match.status === 'live'
+      matchToExport.resultText ||
+      (matchToExport.status === 'live'
         ? `Match In Progress • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`
         : 'Innings Break');
 
@@ -3527,7 +3553,7 @@ function GcettsTournamentApp() {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>GCETTS Official Score Sheet - ${escapeHtml(match.title)}</title>
+  <title>GCETTS Official Score Sheet - ${escapeHtml(matchToExport.title)}</title>
   <style>
     body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 20px; }
     td { padding: 5px 8px; border-bottom: 1px solid #e2e8f0; }
@@ -3538,7 +3564,7 @@ function GcettsTournamentApp() {
   <div style="border-bottom:2px solid #1a121d;padding-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
     <div>
       <div style="font-size:18px;font-weight:900;letter-spacing:0.5px;">GCETTS CRICKET TOURNAMENT</div>
-      <div style="font-size:11px;color:#475569;margin-top:2px;">Official Match Score Sheet • ${escapeHtml(match.title)} • ${escapeHtml(match.date)} (${match.oversLimit} Overs)</div>
+      <div style="font-size:11px;color:#475569;margin-top:2px;">Official Match Score Sheet • ${escapeHtml(matchToExport.title)} • ${escapeHtml(matchToExport.date)} (${matchToExport.oversLimit} Overs)</div>
     </div>
     <div style="text-align:right;font-size:12px;">
       <div><strong>${escapeHtml(t1.name)}:</strong> ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)} ov)</div>
@@ -3870,7 +3896,8 @@ function GcettsTournamentApp() {
   // PAGE 2: FULL SCORECARD
   // ============================================================================
   const renderScorecardPage = () => {
-    const inn = match.innings[scorecardInningsIdx] || match.innings[0];
+    const scorecardMatch = selectedHistoryMatch || match;
+    const inn = scorecardMatch.innings[scorecardInningsIdx] || scorecardMatch.innings[0];
     const batTeam = teams.find((t) => t.id === inn.battingTeamId) || teams[0];
     const bowlTeam = teams.find((t) => t.id === inn.bowlingTeamId) || teams[1];
     const totalExtras = inn.extras.wd + inn.extras.nb + inn.extras.b + inn.extras.lb;
@@ -3880,9 +3907,15 @@ function GcettsTournamentApp() {
 
     return (
       <div className="space-y-4 sm:space-y-5">
+        {selectedHistoryMatch && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ffb703]/35 bg-[#ffb703]/10 px-4 py-3 text-xs">
+            <span className="font-bold text-[#ffb703]">Viewing archived scorecard: {selectedHistoryMatch.title}</span>
+            <button type="button" onClick={() => { setSelectedHistoryMatch(null); setActivePage('history'); }} className="rounded-lg bg-[#3b2a3f] px-3 py-1.5 font-black text-white hover:bg-[#fb8500]">Back to Match History</button>
+          </div>
+        )}
         <div className="flex flex-col gap-3 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
           <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-            {match.innings.map((inningObj, idx) => {
+            {scorecardMatch.innings.map((inningObj, idx) => {
               const tObj = teams.find((t) => t.id === inningObj.battingTeamId);
               return (
                 <button
@@ -3920,7 +3953,7 @@ function GcettsTournamentApp() {
             </button>
             <button
               type="button"
-              onClick={handleDownloadScorecardPdf}
+              onClick={() => handleDownloadScorecardPdf(selectedHistoryMatch || match)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#ffb703] px-3.5 py-2.5 text-xs font-black text-slate-950 shadow transition hover:bg-[#fb8500]"
             >
               <FileDownIcon className="h-4 w-4" /> Download PDF Score Sheet
@@ -4241,6 +4274,66 @@ function GcettsTournamentApp() {
   );
 
   // ============================================================================
+  // PAGE 3: INDEPENDENT MATCH HISTORY
+  // ============================================================================
+  const renderMatchHistoryPage = () => (
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
+        <div>
+          <h2 className="text-lg font-black text-white">Match History</h2>
+          <p className="mt-1 text-xs text-slate-400">Each saved match is stored separately. Archived scorecards are read-only until you choose Edit.</p>
+        </div>
+        <span className="rounded-full bg-[#fb8500]/20 px-3 py-1 text-xs font-black text-[#ffb703]">{history.length} saved</span>
+      </div>
+      {history.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#fb8500]/30 bg-[#241928]/70 p-8 text-center text-sm text-slate-400">
+          No saved matches yet. Finish a match or start a new match to archive the current one.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {history.map((m) => {
+            const first = m.innings?.[0];
+            const second = m.innings?.[1];
+            const t1 = teams.find((t) => t.id === first?.battingTeamId);
+            const t2 = teams.find((t) => t.id === second?.battingTeamId);
+            return (
+              <article key={m.id} className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-black text-white">{m.title || 'Untitled Match'}</h3>
+                      <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${m.status === 'completed' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                        {m.status || 'archived'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">{m.date || 'Date not recorded'}{m.oversLimit ? ` • ${m.oversLimit} overs` : ''}</p>
+                    <p className="mt-2 text-xs font-semibold text-slate-300">
+                      {t1?.name || first?.battingTeamId || 'Team 1'}: {first?.runs ?? 0}/{first?.wickets ?? 0} ({formatOvers(first?.legalBalls || 0)})
+                      {' '}vs{' '}
+                      {t2?.name || second?.battingTeamId || 'Team 2'}: {second?.runs ?? 0}/{second?.wickets ?? 0} ({formatOvers(second?.legalBalls || 0)})
+                    </p>
+                    <p className="mt-1 text-xs font-black text-[#ffb703]">{m.resultText || 'Result not recorded'}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => { setSelectedHistoryMatch(m); setScorecardInningsIdx(0); setActivePage('scorecard'); }} className="rounded-lg border border-[#fb8500]/40 bg-[#3b2a3f] px-3 py-2 text-[11px] font-black text-white hover:bg-[#fb8500] hover:text-slate-950">View Scorecard</button>
+                    <button type="button" onClick={() => handleDownloadScorecardPdf(m)} className="rounded-lg border border-[#ffb703]/40 bg-[#ffb703]/10 px-3 py-2 text-[11px] font-black text-[#ffb703] hover:bg-[#ffb703] hover:text-slate-950">Download PDF</button>
+                    {!isPublicViewOnly && (
+                      <>
+                        <button type="button" onClick={() => { setMatchBeforeHistoryEdit(match); setMatch({ ...m, status: 'live' }); setEditingHistoryMatchId(m.id); setSelectedHistoryMatch(null); setScorecardInningsIdx(0); setAdminSubTab('scorer'); setActivePage('admin'); showToast('Manual edit enabled for this archived match.', 'info'); }} className="rounded-lg border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-[11px] font-black text-sky-300 hover:bg-sky-500 hover:text-white">Edit</button>
+                        <button type="button" onClick={() => { if (window.confirm(`Delete “${m.title || 'this match'}” from Match History? This cannot be undone.`)) { setHistory((prev) => prev.filter((item) => item.id !== m.id)); if (selectedHistoryMatch?.id === m.id) setSelectedHistoryMatch(null); showToast('Match deleted from history.', 'success'); } }} className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] font-black text-rose-300 hover:bg-rose-500 hover:text-white">Delete</button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  // ============================================================================
   // PAGE 4: ADMIN PANEL (6-DIGIT PIN PROTECTED)
   // ============================================================================
   const renderAdminPage = () => {
@@ -4418,7 +4511,31 @@ function GcettsTournamentApp() {
                     onClick={handleFinishAndArchiveMatch}
                     className="rounded-xl bg-[#fb8500] px-4 py-2 text-xs font-black text-slate-950 hover:bg-[#ffb703]"
                   >
-                    Finish & Save to Points Table
+                    Finish & Save Game
+                  </button>
+                )}
+                {editingHistoryMatchId && (
+                  <button
+                    type="button"
+                    onClick={handleFinishAndArchiveMatch}
+                    className="rounded-xl border border-sky-400/40 bg-sky-500/15 px-4 py-2 text-xs font-black text-sky-200 hover:bg-sky-500 hover:text-white"
+                  >
+                    Save Edited Scorecard
+                  </button>
+                )}
+                {editingHistoryMatchId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatch(matchBeforeHistoryEdit || match);
+                      setMatchBeforeHistoryEdit(null);
+                      setEditingHistoryMatchId(null);
+                      setActivePage('history');
+                      showToast('Archived match edit cancelled.', 'info');
+                    }}
+                    className="rounded-xl border border-slate-500/40 bg-slate-700/30 px-4 py-2 text-xs font-black text-slate-300 hover:bg-slate-600"
+                  >
+                    Cancel Edit
                   </button>
                 )}
                 <button
@@ -5108,7 +5225,8 @@ function GcettsTournamentApp() {
     const base = [
       { id: 'live', label: 'Live', icon: RadioIcon },
       { id: 'scorecard', label: 'Scorecard', icon: ClipboardListIcon },
-      { id: 'teams', label: 'Table', icon: TrophyIcon }
+      { id: 'teams', label: 'Table', icon: TrophyIcon },
+      { id: 'history', label: 'History', icon: ClipboardListIcon }
     ];
     if (!isPublicViewOnly) {
       base.push({ id: 'admin', label: 'Admin', icon: ShieldCheckIcon });
@@ -5475,6 +5593,7 @@ function GcettsTournamentApp() {
         {activePage === 'live' && renderLivePage()}
         {activePage === 'scorecard' && renderScorecardPage()}
         {activePage === 'teams' && renderTeamsPage()}
+        {activePage === 'history' && renderMatchHistoryPage()}
         {activePage === 'admin' && !isPublicViewOnly && renderAdminPage()}
       </main>
 
@@ -5621,9 +5740,9 @@ function GcettsTournamentApp() {
             className="w-full max-w-sm rounded-3xl border border-[#fb8500]/45 bg-[#241928] p-5 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-black text-[#ffb703]">Reset Whole Match & Points Table?</h3>
+            <h3 className="text-base font-black text-[#ffb703]">Reset Current Match?</h3>
             <p className="mt-2 text-xs text-slate-300">
-              This will reset both innings of the current match back to 0/0 (0.0 ov), clear the Scorecard, and reset the Points Table & match results. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.
+              This will reset only the current match back to 0/0 (0.0 ov). Previously saved match scorecards and history will remain untouched. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.
             </p>
             <div className="mt-5 flex gap-2">
               <button
@@ -5638,7 +5757,7 @@ function GcettsTournamentApp() {
                 onClick={handleResetCurrentMatchOnly}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
-                Yes, Reset All
+                Yes, Reset Current Match
               </button>
             </div>
           </div>
