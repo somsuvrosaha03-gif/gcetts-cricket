@@ -2080,10 +2080,22 @@ function GcettsTournamentApp() {
 
   const [adminPin, setAdminPin] = useState(() => readSavedAdminPin());
   const [teams, setTeams] = useState(() => savedState?.teams || cloneOfficialTeams());
-  const [match, setMatch] = useState(() => savedState?.match || createDec2CompletedMatch());
-  const [history, setHistory] = useState(() =>
-    Array.isArray(savedState?.history) ? savedState.history : [createDec2CompletedMatch()]
-  );
+  const [match, setMatch] = useState(() => {
+    const loadedMatch = savedState?.match || createDec2CompletedMatch();
+    return loadedMatch?.id === 'M-2026-12-02-AC'
+      ? { ...loadedMatch, title: 'Match 1 • Team A vs Team C' }
+      : loadedMatch;
+  });
+  const [history, setHistory] = useState(() => {
+    const firstMatch = { ...createDec2CompletedMatch(), title: 'Match 1 • Team A vs Team C' };
+    const savedHistory = Array.isArray(savedState?.history) ? savedState.history : [];
+    // The preloaded Team A vs Team C scorecard is the tournament's Match 1.
+    // Always retain it even when an older saved state has an empty history.
+    const hasPreloadedFirstMatch = savedHistory.some((item) => item?.id === firstMatch.id);
+    return hasPreloadedFirstMatch
+      ? savedHistory.map((item) => item.id === firstMatch.id ? { ...item, title: 'Match 1 • Team A vs Team C' } : item)
+      : [firstMatch, ...savedHistory];
+  });
   const [selectedHistoryMatch, setSelectedHistoryMatch] = useState(null);
   const [editingHistoryMatchId, setEditingHistoryMatchId] = useState(null);
   const [matchBeforeHistoryEdit, setMatchBeforeHistoryEdit] = useState(null);
@@ -2136,7 +2148,6 @@ function GcettsTournamentApp() {
   const [setupTossWinner, setSetupTossWinner] = useState('A');
   const [setupTossDecision, setSetupTossDecision] = useState('bat');
   const [setupOvers, setSetupOvers] = useState(8);
-  const [setupTitle, setSetupTitle] = useState('Match 2 • GCETTS 8-Over League');
 
   // On-the-Fly Live Scorer Dropdowns & Wicket Modal
   const [strikerInput, setStrikerInput] = useState('');
@@ -2153,6 +2164,7 @@ function GcettsTournamentApp() {
   const [selectedEditTeamId, setSelectedEditTeamId] = useState('A');
   const [confirmResetModal, setConfirmResetModal] = useState(false);
   const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
+  const [showStartMatchConfirmModal, setShowStartMatchConfirmModal] = useState(false);
   const [squadSavedBanner, setSquadSavedBanner] = useState('');
 
   const showToast = (msg, type = 'info') => {
@@ -3270,12 +3282,26 @@ function GcettsTournamentApp() {
     showToast('Current match reset to 0/0. Saved match history is preserved.', 'success');
   };
 
+  const nextMatchNumber = (() => {
+    const knownMatches = [...history];
+    if (match?.id && !knownMatches.some((item) => item.id === match.id)) knownMatches.push(match);
+    const usedNumbers = knownMatches
+      .map((item) => String(item?.title || '').match(/^Match\s+(\d+)/i))
+      .filter(Boolean)
+      .map((found) => Number(found[1]));
+    return Math.max(1, ...usedNumbers) + 1;
+  })();
+
   const handleStartNewMatch = (e) => {
     e.preventDefault();
     if (setupTeam1 === setupTeam2) {
       showToast('Please select two different teams!', 'error');
       return;
     }
+    setShowStartMatchConfirmModal(true);
+  };
+
+  const handleConfirmStartNewMatch = () => {
     const firstBat =
       setupTossDecision === 'bat'
         ? setupTossWinner
@@ -3285,7 +3311,7 @@ function GcettsTournamentApp() {
     const firstBowl = firstBat === setupTeam1 ? setupTeam2 : setupTeam1;
 
     const fresh = createInitialMatch(firstBat, firstBowl, Number(setupOvers) || 8);
-    fresh.title = setupTitle.trim() || `GCETTS ${setupOvers}-Over Match`;
+    fresh.title = `Match ${nextMatchNumber} • ${Number(setupOvers) || 8}-Over League`;
     fresh.team1Id = setupTeam1;
     fresh.team2Id = setupTeam2;
     fresh.tossWinnerId = setupTossWinner;
@@ -3312,7 +3338,8 @@ function GcettsTournamentApp() {
     setPlayerAwards({});
     setScorecardInningsIdx(0);
     setAdminSubTab('scorer');
-    showToast('Previous match saved to Match History. New match started!', 'success');
+    setShowStartMatchConfirmModal(false);
+    showToast(`Previous match saved. Match ${nextMatchNumber} started!`, 'success');
   };
 
   const handleUpdateTeamName = (teamId, newName) => {
@@ -3543,17 +3570,21 @@ function GcettsTournamentApp() {
     const inn2 = matchToExport.innings[1];
     const t1 = teams.find((t) => t.id === inn1?.battingTeamId) || teams[0];
     const t2 = teams.find((t) => t.id === inn2?.battingTeamId) || teams[1];
+    const exportCurrentInnings =
+      matchToExport.innings?.[matchToExport.currentInningsIndex] || inn1;
+    const exportBattingTeam =
+      teams.find((t) => t.id === exportCurrentInnings?.battingTeamId) || t1;
     const resultSummary =
       matchToExport.resultText ||
       (matchToExport.status === 'live'
-        ? `Match In Progress • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`
+        ? `Match In Progress • ${exportBattingTeam?.name || 'Batting team'} ${exportCurrentInnings?.runs ?? 0}/${exportCurrentInnings?.wickets ?? 0} (${formatOvers(exportCurrentInnings?.legalBalls ?? 0)} ov)`
         : 'Innings Break');
 
     const htmlDoc = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>GCETTS Official Score Sheet - ${escapeHtml(matchToExport.title)}</title>
+  <title>${escapeHtml(matchToExport.title || "GCETTS Match")} - Scorecard</title>
   <style>
     body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 20px; }
     td { padding: 5px 8px; border-bottom: 1px solid #e2e8f0; }
@@ -3590,7 +3621,7 @@ function GcettsTournamentApp() {
       printWindow.document.close();
       showToast('PDF Score Sheet opened! Choose "Save as PDF" in the print dialog.', 'success');
     } else {
-      window.print();
+      showToast('Your browser blocked the scorecard window. Allow pop-ups for this site, then select Download PDF again.', 'error');
     }
   };
 
@@ -4741,19 +4772,6 @@ function GcettsTournamentApp() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    const dec2 = createDec2CompletedMatch();
-                    setMatch(dec2);
-                    setHistory([dec2]);
-                    setScorecardInningsIdx(1);
-                    showToast('Official Team A vs Team C (2026-12-02) scorecard loaded!', 'success');
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3 py-1.5 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
-                >
-                  Load Dec 2 Scorecard
-                </button>
-                <button
-                  type="button"
                   onClick={() => setConfirmMatchResetModal(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
                 >
@@ -4762,13 +4780,10 @@ function GcettsTournamentApp() {
               </div>
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-bold text-slate-400">Match Title</label>
-                <input
-                  value={setupTitle}
-                  onChange={(e) => setSetupTitle(e.target.value)}
-                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
-                />
+              <div className="sm:col-span-2 rounded-xl border border-[#ffb703]/30 bg-[#ffb703]/10 px-3.5 py-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#ffb703]">Automatic match numbering</div>
+                <div className="mt-1 text-sm font-black text-white">Match {nextMatchNumber}</div>
+                <p className="mt-1 text-[11px] text-slate-400">The app assigns the next match number automatically. No manual match title is needed.</p>
               </div>
 
               <div>
@@ -5731,6 +5746,27 @@ function GcettsTournamentApp() {
       )}
 
       {/* RESET CURRENT MATCH ONLY MODAL */}
+      {showStartMatchConfirmModal && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4" onClick={() => setShowStartMatchConfirmModal(false)}>
+          <div className="w-full max-w-md rounded-2xl border border-[#fb8500]/40 bg-[#241928] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-[#ffb703]">Confirm new match</div>
+            <h3 className="text-xl font-black text-white">Start Match {nextMatchNumber}?</h3>
+            <p className="mt-2 text-sm text-slate-300">
+              The current match will be saved automatically in Match History before the new match is created.
+            </p>
+            <div className="mt-4 rounded-xl border border-[#fb8500]/25 bg-[#1a121d] p-3 text-xs text-slate-300">
+              <div><strong className="text-white">Match:</strong> Match {nextMatchNumber}</div>
+              <div className="mt-1"><strong className="text-white">Teams:</strong> {teams.find((t) => t.id === setupTeam1)?.name || setupTeam1} vs {teams.find((t) => t.id === setupTeam2)?.name || setupTeam2}</div>
+              <div className="mt-1"><strong className="text-white">Overs:</strong> {Number(setupOvers) || 8}</div>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setShowStartMatchConfirmModal(false)} className="rounded-xl border border-slate-500/40 px-4 py-2.5 text-xs font-black text-slate-300 hover:bg-white/5">Cancel</button>
+              <button type="button" onClick={handleConfirmStartNewMatch} className="rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#ffb703]">Save Previous & Start Match {nextMatchNumber}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {confirmMatchResetModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
