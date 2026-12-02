@@ -4901,12 +4901,6 @@ function GcettsTournamentApp() {
               </div>
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
-              <div className="sm:col-span-2 rounded-xl border border-[#ffb703]/30 bg-[#ffb703]/10 px-3.5 py-3">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#ffb703]">Automatic match numbering</div>
-                <div className="mt-1 text-sm font-black text-white">Match {nextMatchNumber}</div>
-                <p className="mt-1 text-[11px] text-slate-400">The app assigns the next match number automatically. No manual match title is needed.</p>
-              </div>
-
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-400">Team 1</label>
                 <select
