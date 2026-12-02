@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 // ============================================================================
@@ -3349,12 +3348,10 @@ function GcettsTournamentApp() {
     const firstBowl = firstBat === setupTeam1 ? setupTeam2 : setupTeam1;
 
     const chosenMatchNumber = Number(selectedMatchNumber || nextMatchNumber);
-    const numberAlreadyUsed = [...history, match].some((item) => {
-      const found = String(item?.title || '').match(/^Match\s+(\d+)/i);
-      return found && Number(found[1]) === chosenMatchNumber;
-    });
-    if (!Number.isInteger(chosenMatchNumber) || chosenMatchNumber < 2 || numberAlreadyUsed) {
-      showToast('Please select an unused match number.', 'error');
+    // Match numbers are labels chosen by the admin, not unique record IDs.
+    // Reusing a number is allowed; each match remains a separate history entry.
+    if (!Number.isInteger(chosenMatchNumber) || chosenMatchNumber < 1) {
+      showToast('Please select a valid match number.', 'error');
       return;
     }
     const fresh = createInitialMatch(firstBat, firstBowl, Number(setupOvers) || 8);
@@ -5917,11 +5914,7 @@ function GcettsTournamentApp() {
             </p>
             <label className="mt-4 block text-xs font-bold text-slate-300">Match number
               <select value={selectedMatchNumber || String(nextMatchNumber)} onChange={(e) => setSelectedMatchNumber(e.target.value)} className="mt-1.5 w-full rounded-xl border border-[#fb8500]/40 bg-[#1a121d] px-3 py-3 text-sm font-black text-white outline-none focus:border-[#ffb703]">
-                {Array.from({ length: Math.max(10, nextMatchNumber + 10) - 1 }, (_, index) => index + 2)
-                  .filter((number) => ![...history, match].some((item) => {
-                    const found = String(item?.title || '').match(/^Match\s+(\d+)/i);
-                    return found && Number(found[1]) === number;
-                  }))
+                {Array.from({ length: Math.max(10, nextMatchNumber + 10) }, (_, index) => index + 1)
                   .map((number) => <option key={number} value={String(number)}>Match {number}</option>)}
               </select>
             </label>
