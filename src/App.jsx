@@ -470,9 +470,28 @@ function copyTextToClipboard(text) {
   }
 }
 
+function isSandboxedEnvironment() {
+  try {
+    if (typeof window === 'undefined') return true;
+    const href = window.location.href || '';
+    const origin = window.location.origin || '';
+    if (
+      href.startsWith('about:') ||
+      href.startsWith('blob:') ||
+      href.startsWith('data:') ||
+      origin === 'null'
+    ) {
+      return true;
+    }
+  } catch (e) {
+    return true;
+  }
+  return false;
+}
+
 function loadPeerJsScript() {
   return new Promise((resolve) => {
-    if (typeof window === 'undefined') {
+    if (typeof window === 'undefined' || isSandboxedEnvironment()) {
       resolve(null);
       return;
     }
@@ -1524,6 +1543,15 @@ const PlayerProfileModal = ({
                     Jersey #{jerseyNumber || '-'}
                   </span>
                 </div>
+
+                <h2 className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl">
+                  {playerName}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  GCETTS Cricket Tournament • Live + Career Stats
+                </p>
+              </div>
+
               {/* PRIMARY PLAYER STATS: RUNS, WICKETS, 4S, 6S & AWARDS */}
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
                 <div className="rounded-xl border border-[#fb8500]/40 bg-slate-950/85 p-2.5 text-center">
@@ -1712,6 +1740,21 @@ function GcettsTournamentApp() {
   }, [themeMode]);
 
   // Load saved tournament state synchronously on initial mount
+  const savedState = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(STATE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.teams) && parsed.match) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.error('Tournament state load fallback:', err);
+    }
+    return null;
+  }, []);
+
   const [adminPin, setAdminPin] = useState(() => readSavedAdminPin());
   const [teams, setTeams] = useState(() => savedState?.teams || cloneOfficialTeams());
   const [match, setMatch] = useState(() => savedState?.match || createDec2OfficialMatch());
@@ -1732,6 +1775,7 @@ function GcettsTournamentApp() {
   const peerInstanceRef = useRef(null);
   const viewerConnectionsRef = useRef([]);
   const masterBridgeConnRef = useRef(null);
+  const broadcastChannelRef = useRef(null);
   const latestPayloadRef = useRef(null);
   const lastSyncTimestampRef = useRef(savedState?.updatedAt || 0);
   const isApplyingRemoteSyncRef = useRef(false);
@@ -1758,64 +1802,46 @@ function GcettsTournamentApp() {
   const [activePopup, setActivePopup] = useState(null);
   const [toast, setToast] = useState(null);
 
-        const allMatches = [...history, match];
-        allMatches.forEach((m) => {
-          (m.innings || []).forEach((inn) => {
-            let matchedBat = null;
-            Object.entries(inn.batters || {}).forEach(([bName, bStats]) => {
-              if (normalizePlayerName(bName) === target) {
-                agg.runs += bStats.runs || 0;
-                agg.balls += bStats.balls || 0;
-                agg.fours += bStats.fours || 0;
-                agg.sixes += bStats.sixes || 0;
-                agg.battingInnings += 1;
-                if (!bStats.isOut) agg.notOuts += 1;
-                if ((bStats.runs || 0) > agg.highestScore) agg.highestScore = bStats.runs || 0;
-                matchedBat = bStats;
-              }
-            });
+  // Match Setup Form State
+  const [setupTeam1, setSetupTeam1] = useState('A');
+  const [setupTeam2, setSetupTeam2] = useState('B');
+  const [setupTossWinner, setSetupTossWinner] = useState('A');
+  const [setupTossDecision, setSetupTossDecision] = useState('bat');
+  const [setupOvers, setSetupOvers] = useState(8);
+  const [setupTitle, setSetupTitle] = useState('Match 1 • GCETTS 8-Over League');
 
-            let matchedBowl = null;
-            Object.entries(inn.bowlers || {}).forEach(([bwName, bwStats]) => {
-              if (normalizePlayerName(bwName) === target) {
-                const w = bwStats.wickets || 0;
-                const r = bwStats.runs || 0;
-                agg.ballsBowled += bwStats.balls || 0;
-                agg.runsConceded += r;
-                agg.wickets += w;
-                agg.dotsBowled += bwStats.dots || 0;
-                if (w > agg.bestWickets || (w === agg.bestWickets && r < agg.bestRuns)) {
-                  agg.bestWickets = w;
-                  agg.bestRuns = r;
-                  agg.bestBowling = `${w}/${r}`;
-                }
-                matchedBowl = {
-                  wickets: w,
-                  runsConceded: r,
-                  ballsBowled: bwStats.balls || 0
-                };
-              }
-            });
+  // On-the-Fly Live Scorer Inputs & Wicket Modal
+  const [strikerInput, setStrikerInput] = useState('');
+  const [nonStrikerInput, setNonStrikerInput] = useState('');
+  const [bowlerInput, setBowlerInput] = useState('');
+  const [wicketModalOpen, setWicketModalOpen] = useState(false);
+  const [wicketType, setWicketType] = useState('Caught');
+  const [wicketFielder, setWicketFielder] = useState('');
+  const [nextBatterInput, setNextBatterInput] = useState('');
 
-            if (matchedBat || matchedBowl) {
-              agg.matchLog.push({
-                matchId: m.id,
-                matchTitle: m.title || 'GCETTS Match',
-                statusLabel: matchedBat ? (matchedBat.dismissal || 'not out') : 'Bowling Spell',
-                runs: matchedBat?.runs ?? 0,
-                balls: matchedBat?.balls ?? 0,
-                fours: matchedBat?.fours ?? 0,
-                sixes: matchedBat?.sixes ?? 0,
-                isOut: matchedBat ? Boolean(matchedBat.isOut) : true,
-                wickets: matchedBowl?.wickets ?? 0,
-                runsConceded: matchedBowl?.runsConceded ?? 0,
-                ballsBowled: matchedBowl?.ballsBowled ?? 0
-              });
-            }
-          });
+  // Settings & Team Editor State
+  const [logoUrlDraft, setLogoUrlDraft] = useState('');
+  const [selectedEditTeamId, setSelectedEditTeamId] = useState('A');
+  const [teamDrafts, setTeamDrafts] = useState(() => savedState?.teams || cloneOfficialTeams());
+  const [hasUnsavedTeamChanges, setHasUnsavedTeamChanges] = useState(false);
+  const [teamSavedBanner, setTeamSavedBanner] = useState('');
+  const [confirmResetModal, setConfirmResetModal] = useState(false);
+  const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
+  // Helper to broadcast state immediately via BroadcastChannel & active PeerJS channels
+  const broadcastStateEverywhere = (stateBundle) => {
+    latestPayloadRef.current = stateBundle;
+    if (broadcastChannelRef.current) {
+      try {
+        broadcastChannelRef.current.postMessage({
+          type: 'GCETTS_STATE_SYNC',
+          data: stateBundle
         });
-
-        return agg;
+      } catch (e) {}
+    }
+    if (viewerConnectionsRef.current.length > 0) {
+      const payload = {
+        type: 'GCETTS_STATE_SYNC',
+        data: stateBundle
       };
       viewerConnectionsRef.current.forEach((conn) => {
         if (conn && conn.open) {
@@ -2011,28 +2037,56 @@ function GcettsTournamentApp() {
           peerInstanceRef.current.destroy();
         } catch (e) {}
       }
-      if (initialAccess.hostPeerId && !isAdminUnlocked) {
-        connectAsViewerOrBridge(PeerCtor);
-      } else {
-        claimMasterBroadcaster(PeerCtor);
+      try {
+        if (initialAccess.hostPeerId && !isAdminUnlocked) {
+          connectAsViewerOrBridge(PeerCtor);
+        } else {
+          claimMasterBroadcaster(PeerCtor);
+        }
+      } catch (err) {
+        setPeerStatus('offline');
       }
     };
 
-    loadPeerJsScript().then((PeerCtor) => {
-      if (PeerCtor && !isCancelled) {
-        initAutoMesh(PeerCtor);
-      } else {
-        setPeerStatus('offline');
-      }
-    });
+    // Always enable same-origin BroadcastChannel for instant multi-tab sync even in sandboxed Canvas
+    if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function') {
+      try {
+        const bc = new window.BroadcastChannel('gcetts_live_sync_channel_v1');
+        broadcastChannelRef.current = bc;
+        bc.onmessage = (event) => {
+          if (event?.data?.type === 'GCETTS_STATE_SYNC' && event.data.data) {
+            applyIncomingState(event.data.data);
+          }
+        };
+      } catch (e) {}
+    }
+
+    if (isSandboxedEnvironment()) {
+      setPeerStatus('local');
+    } else {
+      loadPeerJsScript()
+        .then((PeerCtor) => {
+          if (PeerCtor && !isCancelled) {
+            initAutoMesh(PeerCtor);
+          } else {
+            setPeerStatus('offline');
+          }
+        })
+        .catch(() => {
+          if (!isCancelled) setPeerStatus('offline');
+        });
+    }
 
     // Also auto-reconnect immediately when switching back to the browser tab or regaining internet
     const handleVisibilityOrOnline = () => {
+      if (isSandboxedEnvironment()) return;
       if (document.visibilityState === 'visible' && navigator.onLine) {
         if (!peerInstanceRef.current || peerInstanceRef.current.disconnected || peerInstanceRef.current.destroyed) {
-          loadPeerJsScript().then((PeerCtor) => {
-            if (PeerCtor && !isCancelled) initAutoMesh(PeerCtor);
-          });
+          loadPeerJsScript()
+            .then((PeerCtor) => {
+              if (PeerCtor && !isCancelled) initAutoMesh(PeerCtor);
+            })
+            .catch(() => {});
         } else if (latestPayloadRef.current) {
           broadcastStateEverywhere(latestPayloadRef.current);
         }
@@ -2047,6 +2101,11 @@ function GcettsTournamentApp() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
       window.removeEventListener('online', handleVisibilityOrOnline);
+      if (broadcastChannelRef.current) {
+        try {
+          broadcastChannelRef.current.close();
+        } catch (e) {}
+      }
       if (peerInstanceRef.current) {
         try {
           peerInstanceRef.current.destroy();
@@ -2057,6 +2116,14 @@ function GcettsTournamentApp() {
 
   // Manual Re-sync / Claim Live Host button in Admin Panel (backup option)
   const startLiveBroadcast = async () => {
+    if (isSandboxedEnvironment()) {
+      if (latestPayloadRef.current) {
+        broadcastStateEverywhere(latestPayloadRef.current);
+      }
+      setPeerStatus('local');
+      showToast('Local Preview Sync active! Deploy to Vercel for cross-device WebSocket sync.', 'info');
+      return;
+    }
     const PeerCtor = await loadPeerJsScript();
     if (!PeerCtor) {
       showToast('Live PeerJS library unavailable offline.', 'error');
@@ -2068,51 +2135,77 @@ function GcettsTournamentApp() {
       } catch (e) {}
     }
     setPeerStatus('connecting');
-    const hostPeer = new PeerCtor(MASTER_PEER_ROOM_ID);
-    peerInstanceRef.current = hostPeer;
+    try {
+      const hostPeer = new PeerCtor(MASTER_PEER_ROOM_ID);
+      peerInstanceRef.current = hostPeer;
 
-    hostPeer.on('open', (id) => {
-      setLivePeerId(id);
-      setPeerStatus('broadcasting');
-      showToast('Live Broadcast Active across all devices!', 'success');
-    });
+      hostPeer.on('open', (id) => {
+        setLivePeerId(id);
+        setPeerStatus('broadcasting');
+        masterBridgeConnRef.current = null;
+        showToast('Live Broadcast Host Active!', 'success');
+      });
 
-    hostPeer.on('connection', (conn) => {
-      viewerConnectionsRef.current.push(conn);
-      setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length + 1);
-      conn.on('open', () => {
-        setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
-        if (latestPayloadRef.current) {
-          conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
+      hostPeer.on('connection', (conn) => {
+        viewerConnectionsRef.current.push(conn);
+        const updateCount = () => {
+          setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c && c.open).length);
+        };
+        conn.on('open', () => {
+          updateCount();
+          if (latestPayloadRef.current) {
+            conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
+          }
+        });
+        conn.on('data', (msg) => {
+          if (msg?.type === 'GCETTS_REQUEST_SYNC' && latestPayloadRef.current) {
+            conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
+          }
+          if (msg?.type === 'GCETTS_ADMIN_PUSH' && msg.data) {
+            isApplyingRemoteSyncRef.current = true;
+            if (msg.data.teams) setTeams(msg.data.teams);
+            if (msg.data.match) setMatch(msg.data.match);
+            if (Array.isArray(msg.data.history)) setHistory(msg.data.history);
+            if (msg.data.playerAwards) setPlayerAwards(msg.data.playerAwards);
+          }
+        });
+        conn.on('close', () => {
+          viewerConnectionsRef.current = viewerConnectionsRef.current.filter((c) => c !== conn);
+          updateCount();
+        });
+      });
+
+      hostPeer.on('error', (err) => {
+        if (err?.type === 'unavailable-id') {
+          const bridgePeer = new PeerCtor();
+          peerInstanceRef.current = bridgePeer;
+          bridgePeer.on('open', () => {
+            const conn = bridgePeer.connect(MASTER_PEER_ROOM_ID, { reliable: true });
+            masterBridgeConnRef.current = conn;
+            conn.on('open', () => {
+              setPeerStatus('connected');
+              if (latestPayloadRef.current) {
+                conn.send({ type: 'GCETTS_ADMIN_PUSH', data: latestPayloadRef.current });
+              }
+              showToast('Synced to Master Live Broadcast!', 'success');
+            });
+          });
+        } else {
+          setPeerStatus('offline');
+          showToast('Could not connect live sync. Check internet connection.', 'error');
         }
       });
-      conn.on('close', () => {
-        viewerConnectionsRef.current = viewerConnectionsRef.current.filter((c) => c !== conn);
-        setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
-      });
-    });
+    } catch (e) {
+      setPeerStatus('offline');
+      showToast('Live WebSocket blocked in this environment.', 'info');
+    }
+  };
 
-    hostPeer.on('error', (err) => {
-      if (err?.type === 'unavailable-id') {
-        // Connect to master host and push admin state so all devices receive it
-        const bridgePeer = new PeerCtor();
-        peerInstanceRef.current = bridgePeer;
-        bridgePeer.on('open', () => {
-          const conn = bridgePeer.connect(MASTER_PEER_ROOM_ID, { reliable: true });
-          conn.on('open', () => {
-            setPeerStatus('connected');
-            if (latestPayloadRef.current) {
-              conn.send({ type: 'GCETTS_ADMIN_PUSH', data: latestPayloadRef.current });
-            }
-            viewerConnectionsRef.current = [conn];
-            showToast('Synced to Master Live Broadcast!', 'success');
-          });
-        });
-      } else {
-        setPeerStatus('offline');
-        showToast('Could not connect live sync. Check internet connection.', 'error');
-      }
-    });
+  const showToast = (msg, type = 'info') => {
+    setToast({ msg, type, id: Date.now() });
+    setTimeout(() => {
+      setToast((curr) => (curr && curr.msg === msg ? null : curr));
+    }, 3200);
   };
 
   const currentInnings = match.innings[match.currentInningsIndex] || match.innings[0];
@@ -2130,13 +2223,11 @@ function GcettsTournamentApp() {
     if (!match.lastEvent?.id) return;
     if (['DOT', 'RUNS', 'FOUR', 'SIX', 'EXTRA', 'WICKET'].includes(match.lastEvent.type)) {
       setActivePopup(match.lastEvent);
-      const duration = ['FOUR', 'SIX', 'WICKET'].includes(match.lastEvent.type) ? 2600 : 1650;
-      const timer = setTimeout(() => setActivePopup(null), duration);
+      const timer = setTimeout(() => setActivePopup(null), 1800);
       return () => clearTimeout(timer);
     }
   }, [match.lastEvent]);
 
-  // Share URLs
   const cleanBaseUrl = useMemo(() => {
     const trimmed = (shareBaseUrl || '').trim().replace(/\/+$/, '');
     return trimmed || 'https://gcetts-cricket.vercel.app';
@@ -3183,10 +3274,10 @@ function GcettsTournamentApp() {
       <button
         type="button"
         onClick={() => setSelectedPlayerName(name)}
-        className={`inline-flex items-center gap-1 text-left font-bold text-emerald-300 underline decoration-emerald-500/40 decoration-dotted underline-offset-4 transition hover:text-emerald-200 hover:decoration-emerald-300 ${className}`}
+        className={`inline-flex items-center gap-1 text-left font-bold text-[#ffb703] underline decoration-[#fb8500]/50 decoration-dotted underline-offset-4 transition hover:text-[#fb8500] hover:decoration-[#ffb703] ${className}`}
       >
         <span className="break-words">{name}</span>
-        {suffix && <span className="text-amber-400 no-underline">{suffix}</span>}
+        {suffix && <span className="text-[#fb8500] no-underline">{suffix}</span>}
       </button>
     );
   };
@@ -3351,7 +3442,7 @@ function GcettsTournamentApp() {
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-400">
+              <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
                 At The Crease
               </h3>
               <span className="text-[11px] font-semibold text-slate-400">Extras: {totalExtras}</span>
@@ -3373,7 +3464,7 @@ function GcettsTournamentApp() {
                     { name: currentInnings.striker, stats: strikerStats, isStriker: true },
                     { name: currentInnings.nonStriker, stats: nonStrikerStats, isStriker: false }
                   ].map((row, idx) => (
-                    <tr key={idx} className={row.isStriker ? 'bg-emerald-500/5' : ''}>
+                    <tr key={idx} className={row.isStriker ? 'bg-[#3b2a3f]/50' : ''}>
                       <td className="py-3 pr-2">
                         <PlayerLink name={row.name} suffix={row.isStriker ? '★' : ''} />
                       </td>
@@ -3383,10 +3474,10 @@ function GcettsTournamentApp() {
                       <td className="px-1.5 py-3 text-right font-mono text-slate-300">
                         {row.stats?.balls ?? 0}
                       </td>
-                      <td className="px-1.5 py-3 text-right font-mono text-sky-400">
+                      <td className="px-1.5 py-3 text-right font-mono text-[#ffb703]">
                         {row.stats?.fours ?? 0}
                       </td>
-                      <td className="px-1.5 py-3 text-right font-mono text-amber-400">
+                      <td className="px-1.5 py-3 text-right font-mono text-[#fb8500]">
                         {row.stats?.sixes ?? 0}
                       </td>
                       <td className="py-3 pl-1.5 text-right font-mono text-slate-300">
@@ -3402,7 +3493,7 @@ function GcettsTournamentApp() {
           <div className="space-y-4">
             <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
               <div className="mb-2.5 flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-sky-400">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#fb8500]">
                   Current Bowler
                 </h3>
                 <span className="text-[11px] font-semibold text-slate-400">{bowlingTeam.name}</span>
@@ -3425,11 +3516,11 @@ function GcettsTournamentApp() {
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
                   <div className="text-[10px] text-slate-400">W</div>
-                  <div className="mt-0.5 font-black text-rose-400">{bowlerStats?.wickets ?? 0}</div>
+                  <div className="mt-0.5 font-black text-[#fb8500]">{bowlerStats?.wickets ?? 0}</div>
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
                   <div className="text-[10px] text-slate-400">EC</div>
-                  <div className="mt-0.5 font-black text-sky-300">
+                  <div className="mt-0.5 font-black text-[#ffb703]">
                     {calcRunRate(bowlerStats?.runs, bowlerStats?.balls)}
                   </div>
                 </div>
@@ -3437,7 +3528,7 @@ function GcettsTournamentApp() {
             </div>
 
             <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-              <h3 className="mb-2.5 text-xs font-black uppercase tracking-wider text-emerald-400">
+              <h3 className="mb-2.5 text-xs font-black uppercase tracking-wider text-[#ffb703]">
                 Live Ball-by-Ball Commentary
               </h3>
               <div className="max-h-48 space-y-2 overflow-y-auto pr-1 text-xs">
@@ -3446,7 +3537,7 @@ function GcettsTournamentApp() {
                 ) : (
                   currentInnings.commentary.map((c) => (
                     <div key={c.id} className="flex items-start gap-2.5 rounded-xl bg-slate-950/70 p-2.5">
-                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                      <span className="shrink-0 rounded bg-[#3b2a3f] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#ffb703]">
                         {c.over}
                       </span>
                       <p className="text-slate-200">{c.text}</p>
@@ -3486,7 +3577,7 @@ function GcettsTournamentApp() {
                   onClick={() => setScorecardInningsIdx(idx)}
                   className={`rounded-xl px-4 py-2.5 text-xs font-black transition ${
                     scorecardInningsIdx === idx
-                      ? 'bg-emerald-500 text-slate-950 shadow'
+                      ? 'bg-[#fb8500] text-slate-950 shadow'
                       : 'border border-slate-700 bg-slate-950 text-slate-300 hover:text-white'
                   }`}
                 >
@@ -3501,14 +3592,14 @@ function GcettsTournamentApp() {
             <button
               type="button"
               onClick={handleExportPdfScoreSheet}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow transition hover:bg-emerald-400 sm:flex-none"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#fb8500] px-3.5 py-2.5 text-xs font-black text-slate-950 shadow transition hover:bg-[#ffb703] sm:flex-none"
             >
               <PrinterIcon className="h-4 w-4" /> Download PDF Score Sheet
             </button>
             <button
               type="button"
               onClick={() => handleCopyShareLink('scorecard-top', publicScorecardLink, 'Public Scorecard Link')}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3.5 py-2.5 text-xs font-bold text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
             >
               {copiedKey === 'scorecard-top' ? (
                 <>
@@ -3524,9 +3615,9 @@ function GcettsTournamentApp() {
         </div>
 
         {/* MATCH RESULT / STATUS BANNER ON SCORECARD */}
-        <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/15 via-slate-900 to-slate-900 px-4 py-3 text-xs">
+        <div className="rounded-2xl border border-[#fb8500]/35 bg-gradient-to-r from-[#3b2a3f] via-slate-900 to-slate-900 px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-black uppercase tracking-wider text-emerald-400">
+            <span className="font-black uppercase tracking-wider text-[#ffb703]">
               {match.title} • {match.date}
             </span>
             <span className="font-black text-white">
@@ -3539,14 +3630,14 @@ function GcettsTournamentApp() {
           </div>
         </div>
 
-        <div className="no-print rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
-          💡 <strong>Tap any player name</strong> to view their animated character, per-match runs, 4s, 6s & awards.
+        <div className="no-print rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f]/60 px-3.5 py-2.5 text-xs text-[#ffb703]">
+          💡 <strong>Tap any player name</strong> to view their animated character, per-match runs, wickets, 4s, 6s & awards.
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/70 px-4 py-3">
             <h3 className="text-sm font-black text-white">{batTeam.name} Batting</h3>
-            <span className="text-xs font-bold text-emerald-400">
+            <span className="text-xs font-bold text-[#ffb703]">
               {inn.runs}/{inn.wickets} ({formatOvers(inn.legalBalls)} ov • RR {calcRunRate(inn.runs, inn.legalBalls)})
             </span>
           </div>
@@ -3585,8 +3676,8 @@ function GcettsTournamentApp() {
                           {st?.runs ?? 0}
                         </td>
                         <td className="px-2 py-3 text-right font-mono text-slate-300">{st?.balls ?? 0}</td>
-                        <td className="px-2 py-3 text-right font-mono text-sky-300">{st?.fours ?? 0}</td>
-                        <td className="px-2 py-3 text-right font-mono text-amber-300">{st?.sixes ?? 0}</td>
+                        <td className="px-2 py-3 text-right font-mono text-[#ffb703]">{st?.fours ?? 0}</td>
+                        <td className="px-2 py-3 text-right font-mono text-[#fb8500]">{st?.sixes ?? 0}</td>
                         <td className="px-3.5 py-3 text-right font-mono text-slate-300">
                           {calcStrikeRate(st?.runs, st?.balls)}
                         </td>
@@ -3601,7 +3692,7 @@ function GcettsTournamentApp() {
             <span className="text-slate-400">
               Extras: <strong className="text-white">{totalExtras}</strong> (wd {inn.extras.wd}, nb {inn.extras.nb}, b {inn.extras.b}, lb {inn.extras.lb})
             </span>
-            <span className="font-black text-emerald-400">
+            <span className="font-black text-[#ffb703]">
               Total: {inn.runs}/{inn.wickets} ({formatOvers(inn.legalBalls)} ov)
             </span>
           </div>
@@ -3709,11 +3800,11 @@ function GcettsTournamentApp() {
                           {formatOvers(bw?.balls)}
                         </td>
                         <td className="px-2 py-3 text-right font-mono text-slate-300">{bw?.runs ?? 0}</td>
-                        <td className="px-2 py-3 text-right font-mono font-black text-rose-400">
+                        <td className="px-2 py-3 text-right font-mono font-black text-[#fb8500]">
                           {bw?.wickets ?? 0}
                         </td>
                         <td className="px-2 py-3 text-right font-mono text-slate-300">{bw?.dots ?? 0}</td>
-                        <td className="px-3.5 py-3 text-right font-mono text-sky-300">
+                        <td className="px-3.5 py-3 text-right font-mono text-[#ffb703]">
                           {calcRunRate(bw?.runs, bw?.balls)}
                         </td>
                       </tr>
@@ -3736,7 +3827,7 @@ function GcettsTournamentApp() {
       <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/70 px-4 py-3">
           <h2 className="flex items-center gap-2 text-sm font-black text-white">
-            <TrophyIcon className="h-4 w-4 text-amber-400" />
+            <TrophyIcon className="h-4 w-4 text-[#ffb703]" />
             GCETTS Points Table
           </h2>
           <span className="text-[11px] text-slate-400">Win = 2 pts • Tie = 1 pt</span>
@@ -3766,13 +3857,13 @@ function GcettsTournamentApp() {
                     </div>
                   </td>
                   <td className="px-2 py-3 text-center font-mono text-slate-300">{row.played}</td>
-                  <td className="px-2 py-3 text-center font-mono text-emerald-400">{row.won}</td>
+                  <td className="px-2 py-3 text-center font-mono text-[#ffb703]">{row.won}</td>
                   <td className="px-2 py-3 text-center font-mono text-rose-400">{row.lost}</td>
                   <td className="px-2 py-3 text-center font-mono text-slate-400">{row.tied}</td>
                   <td className="px-2 py-3 text-right font-mono text-slate-300">
                     {row.nrr >= 0 ? `+${row.nrr.toFixed(2)}` : row.nrr.toFixed(2)}
                   </td>
-                  <td className="px-3.5 py-3 text-right font-mono text-sm font-black text-amber-300">
+                  <td className="px-3.5 py-3 text-right font-mono text-sm font-black text-[#fb8500]">
                     {row.points}
                   </td>
                 </tr>
@@ -3848,7 +3939,7 @@ function GcettsTournamentApp() {
                       {t2?.name}: {m.innings[1]?.runs}/{m.innings[1]?.wickets} ({formatOvers(m.innings[1]?.legalBalls)})
                     </div>
                   </div>
-                  <span className="rounded-full bg-emerald-500/15 px-3 py-1 font-black text-emerald-300">
+                  <span className="rounded-full bg-[#3b2a3f] px-3 py-1 font-black text-[#ffb703]">
                     {m.resultText}
                   </span>
                 </div>
@@ -3866,8 +3957,8 @@ function GcettsTournamentApp() {
   const renderAdminPage = () => {
     if (!isAdminUnlocked) {
       return (
-        <div className="mx-auto max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center shadow-2xl sm:p-8">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/40">
+        <div className="mx-auto max-w-md rounded-3xl border border-[#fb8500]/35 bg-slate-900 p-6 text-center shadow-2xl sm:p-8">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#3b2a3f] text-[#ffb703] ring-1 ring-[#fb8500]/50">
             <LockIcon className="h-7 w-7" />
           </div>
           <h2 className="mt-4 text-xl font-black text-white">GCETTS Admin Access</h2>
@@ -3887,7 +3978,7 @@ function GcettsTournamentApp() {
                 onChange={(e) => handlePinChange(idx, e.target.value)}
                 onKeyDown={(e) => handlePinKeyDown(idx, e)}
                 aria-label={`PIN digit ${idx + 1}`}
-                className="h-12 w-10 rounded-xl border border-slate-700 bg-slate-950 text-center text-lg font-black text-emerald-400 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/30 sm:h-14 sm:w-12"
+                className="h-12 w-10 rounded-xl border border-slate-700 bg-slate-950 text-center text-lg font-black text-[#ffb703] outline-none focus:border-[#fb8500] focus:ring-2 focus:ring-[#fb8500]/30 sm:h-14 sm:w-12"
               />
             ))}
           </div>
@@ -3901,20 +3992,20 @@ function GcettsTournamentApp() {
                 <button
                   type="button"
                   onClick={() => setForgotPinConfirm(true)}
-                  className="text-[11px] font-bold text-slate-400 underline decoration-slate-600 underline-offset-2 hover:text-emerald-300"
+                  className="text-[11px] font-bold text-slate-400 underline decoration-slate-600 underline-offset-2 hover:text-[#ffb703]"
                 >
                   Forgot PIN? Reset on this device
                 </button>
               ) : (
-                <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-center">
-                  <p className="text-[11px] font-bold text-amber-200">
+                <div className="mt-2 rounded-lg border border-[#ffb703]/40 bg-[#3b2a3f]/60 p-2.5 text-center">
+                  <p className="text-[11px] font-bold text-[#ffb703]">
                     Reset device PIN back to default (123456)?
                   </p>
                   <div className="mt-2 flex justify-center gap-2">
                     <button
                       type="button"
                       onClick={handleResetPinToDefault}
-                      className="rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950"
+                      className="rounded-lg bg-[#fb8500] px-3 py-1 text-[11px] font-black text-slate-950"
                     >
                       Yes, Reset PIN
                     </button>
@@ -3973,8 +4064,8 @@ function GcettsTournamentApp() {
                   onClick={() => setAdminSubTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition ${
                     adminSubTab === tab.id
-                      ? 'bg-emerald-500 text-slate-950 shadow'
-                      : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-[#fb8500] text-slate-950 shadow'
+                      : 'bg-slate-950/70 text-slate-300 hover:bg-[#3b2a3f] hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -3998,9 +4089,9 @@ function GcettsTournamentApp() {
 
         {adminSubTab === 'scorer' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-slate-900 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/35 bg-slate-900 p-4">
               <div>
-                <div className="text-[11px] font-bold uppercase text-emerald-400">
+                <div className="text-[11px] font-bold uppercase text-[#ffb703]">
                   {battingTeam.name} Batting • {match.currentInningsIndex === 0 ? '1st Innings' : '2nd Innings'}
                 </div>
                 <div className="mt-0.5 text-2xl font-black text-white">
@@ -4016,7 +4107,7 @@ function GcettsTournamentApp() {
                   <button
                     type="button"
                     onClick={handleStartSecondInnings}
-                    className="rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+                    className="rounded-xl bg-[#ffb703] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#fb8500]"
                   >
                     Start 2nd Innings →
                   </button>
@@ -4025,7 +4116,7 @@ function GcettsTournamentApp() {
                   <button
                     type="button"
                     onClick={handleStartSecondInnings}
-                    className="rounded-xl border border-amber-400/40 bg-amber-400/15 px-3.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25"
+                    className="rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3.5 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
                   >
                     End 1st Innings
                   </button>
@@ -4034,7 +4125,7 @@ function GcettsTournamentApp() {
                   <button
                     type="button"
                     onClick={handleFinishAndArchiveMatch}
-                    className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                    className="rounded-xl bg-[#fb8500] px-4 py-2 text-xs font-black text-slate-950 hover:bg-[#ffb703]"
                   >
                     Finish & Save to Points Table
                   </button>
@@ -4051,7 +4142,7 @@ function GcettsTournamentApp() {
 
             <form onSubmit={handleApplyCreasePlayers} className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
                   On-The-Fly Active Players (Select from Dropdown)
                 </h3>
                 <button
@@ -4081,7 +4172,7 @@ function GcettsTournamentApp() {
                         setNonStrikerInput('');
                       }
                     }}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                   >
                     <option value="">-- Select Striker --</option>
                     {strikerInput &&
@@ -4113,7 +4204,7 @@ function GcettsTournamentApp() {
                         setStrikerInput('');
                       }
                     }}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                   >
                     <option value="">-- Select Non-Striker --</option>
                     {nonStrikerInput &&
@@ -4132,15 +4223,15 @@ function GcettsTournamentApp() {
                   <label className="mb-1 block text-[11px] font-bold text-slate-400">
                     Current Bowler ({bowlingTeam.name}) *
                     {!bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0 && (
-                      <span className="ml-1.5 text-amber-400">(Over complete — select next bowler)</span>
+                      <span className="ml-1.5 text-[#ffb703]">(Over complete — select next bowler)</span>
                     )}
                   </label>
                   <select
                     value={bowlerInput}
                     onChange={(e) => setBowlerInput(e.target.value)}
-                    className={`w-full rounded-xl border bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-sky-400 ${
+                    className={`w-full rounded-xl border bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500] ${
                       !bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0
-                        ? 'border-amber-400 ring-1 ring-amber-400/40'
+                        ? 'border-[#ffb703] ring-1 ring-[#ffb703]/40'
                         : 'border-slate-700'
                     }`}
                   >
@@ -4159,7 +4250,7 @@ function GcettsTournamentApp() {
 
               <button
                 type="submit"
-                className="mt-3 w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 transition hover:bg-emerald-400 sm:w-auto"
+                className="mt-3 w-full rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 transition hover:bg-[#ffb703] sm:w-auto"
               >
                 Update Players on Ground
               </button>
@@ -4187,10 +4278,10 @@ function GcettsTournamentApp() {
                     onClick={() => recordBall({ runs: r })}
                     className={`min-h-[54px] rounded-2xl text-lg font-black transition active:scale-95 ${
                       r === 6
-                        ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 hover:bg-amber-300'
+                        ? 'bg-[#ffb703] text-slate-950 shadow-lg shadow-[#ffb703]/20 hover:bg-[#fb8500]'
                         : r === 4
-                        ? 'bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-300'
-                        : 'border border-slate-700 bg-slate-950 text-white hover:bg-slate-800'
+                        ? 'bg-[#fb8500] text-slate-950 shadow-lg shadow-[#fb8500]/20 hover:bg-[#ffb703]'
+                        : 'border border-slate-700 bg-slate-950 text-white hover:bg-[#3b2a3f]'
                     }`}
                   >
                     {r === 0 ? 'DOT' : r}
@@ -4202,14 +4293,14 @@ function GcettsTournamentApp() {
                 <button
                   type="button"
                   onClick={() => recordBall({ runs: 0, extraType: 'wd' })}
-                  className="min-h-[46px] rounded-xl border border-sky-500/40 bg-sky-500/15 text-xs font-black text-sky-300 hover:bg-sky-500/25"
+                  className="min-h-[46px] rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] text-xs font-black text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
                 >
                   WIDE (+1)
                 </button>
                 <button
                   type="button"
                   onClick={() => recordBall({ runs: 0, extraType: 'nb' })}
-                  className="min-h-[46px] rounded-xl border border-sky-500/40 bg-sky-500/15 text-xs font-black text-sky-300 hover:bg-sky-500/25"
+                  className="min-h-[46px] rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] text-xs font-black text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
                 >
                   NO BALL (+1)
                 </button>
@@ -4248,7 +4339,7 @@ function GcettsTournamentApp() {
                 <input
                   value={setupTitle}
                   onChange={(e) => setSetupTitle(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                 />
               </div>
 
@@ -4320,7 +4411,7 @@ function GcettsTournamentApp() {
                     max="20"
                     value={setupOvers}
                     onChange={(e) => setSetupOvers(e.target.value)}
-                    className="w-20 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-center text-xs font-black text-emerald-400 outline-none"
+                    className="w-20 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-center text-xs font-black text-[#ffb703] outline-none"
                   />
                 </div>
               </div>
@@ -4328,7 +4419,7 @@ function GcettsTournamentApp() {
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-emerald-500 px-5 py-3 text-xs font-black text-slate-950 hover:bg-emerald-400 sm:w-auto"
+              className="w-full rounded-xl bg-[#fb8500] px-5 py-3 text-xs font-black text-slate-950 hover:bg-[#ffb703] sm:w-auto"
             >
               Start Match Now
             </button>
@@ -4346,7 +4437,7 @@ function GcettsTournamentApp() {
                     onClick={() => setSelectedEditTeamId(t.id)}
                     className={`rounded-xl px-3.5 py-2 text-xs font-black ${
                       selectedEditTeamId === t.id
-                        ? 'bg-emerald-500 text-slate-950'
+                        ? 'bg-[#fb8500] text-slate-950'
                         : 'border border-slate-700 bg-slate-950 text-slate-300'
                     }`}
                   >
@@ -4364,16 +4455,16 @@ function GcettsTournamentApp() {
                   setTeamSavedBanner('Official GCETTS Teams A-E lists loaded and live!');
                   showToast('Official GCETTS Teams A-E lists restored!', 'success');
                 }}
-                className="rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25"
+                className="rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
               >
                 Load Official List
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-slate-950/75 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/30 bg-slate-950/75 p-3">
               <div className="text-xs">
                 {hasUnsavedTeamChanges ? (
-                  <span className="font-bold text-amber-300">
+                  <span className="font-bold text-[#ffb703]">
                     ● You have unsaved changes in naming sequence, players, or squad list.
                   </span>
                 ) : (
@@ -4387,8 +4478,8 @@ function GcettsTournamentApp() {
                 onClick={handleSaveTeamChanges}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black transition ${
                   hasUnsavedTeamChanges
-                    ? 'bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-300'
-                    : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                    ? 'bg-[#ffb703] text-slate-950 shadow-lg shadow-[#ffb703]/25 hover:bg-[#fb8500]'
+                    : 'bg-[#fb8500] text-slate-950 hover:bg-[#ffb703]'
                 }`}
               >
                 <CheckIcon className="h-3.5 w-3.5" /> Save Changes (Go Live)
@@ -4396,7 +4487,7 @@ function GcettsTournamentApp() {
             </div>
 
             {teamSavedBanner && (
-              <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-black text-emerald-200">
+              <div className="rounded-xl border border-[#ffb703]/50 bg-[#3b2a3f] px-3.5 py-2.5 text-xs font-black text-[#ffb703]">
                 ✅ {teamSavedBanner}
               </div>
             )}
@@ -4406,7 +4497,7 @@ function GcettsTournamentApp() {
               <input
                 value={editTeam.name}
                 onChange={(e) => handleUpdateTeamName(editTeam.id, e.target.value)}
-                className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
               />
             </div>
 
@@ -4437,7 +4528,7 @@ function GcettsTournamentApp() {
                   <input
                     value={p.name}
                     onChange={(e) => handleUpdatePlayerSlot(editTeam.id, idx, 'name', e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                   />
                   <select
                     value={p.stream}
@@ -4465,7 +4556,7 @@ function GcettsTournamentApp() {
               <button
                 type="button"
                 onClick={() => handleAddPlayerSlot(editTeam.id)}
-                className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                className="rounded-xl border border-[#fb8500]/40 bg-[#3b2a3f] px-4 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
               >
                 + Add Player Slot
               </button>
@@ -4473,7 +4564,7 @@ function GcettsTournamentApp() {
               <button
                 type="button"
                 onClick={handleSaveTeamChanges}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#fb8500] px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-[#fb8500]/20 hover:bg-[#ffb703]"
               >
                 <CheckIcon className="h-4 w-4" /> Save Changes & Reflect Live
               </button>
@@ -4483,11 +4574,11 @@ function GcettsTournamentApp() {
 
         {adminSubTab === 'links' && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-slate-900 to-slate-900 p-4 sm:p-5">
+            <div className="rounded-2xl border border-[#fb8500]/35 bg-gradient-to-br from-[#3b2a3f] via-slate-900 to-slate-900 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="flex items-center gap-2 text-sm font-black text-white">
-                    <WifiIcon className="h-4 w-4 text-emerald-400" />
+                    <WifiIcon className="h-4 w-4 text-[#ffb703]" />
                     Automatic Multi-Device Live Sync
                   </h3>
                   <p className="mt-1 text-xs text-slate-300">
@@ -4497,12 +4588,12 @@ function GcettsTournamentApp() {
                 <button
                   type="button"
                   onClick={startLiveBroadcast}
-                  className="rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                  className="rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#ffb703]"
                 >
                   {peerStatus === 'broadcasting' ? 'Broadcast Active ✓' : 'Sync / Claim Live Host'}
                 </button>
               </div>
-              <div className="mt-3 rounded-xl border border-emerald-500/40 bg-slate-950/90 px-3 py-2 text-xs text-emerald-300">
+              <div className="mt-3 rounded-xl border border-[#fb8500]/40 bg-slate-950/90 px-3 py-2 text-xs text-[#ffb703]">
                 Status: <strong className="uppercase text-white">{peerStatus}</strong> • Channel: <code className="font-mono text-white">{livePeerId}</code> • Connected devices: <strong>{connectedViewersCount}</strong>
               </div>
             </div>
@@ -4516,7 +4607,7 @@ function GcettsTournamentApp() {
                 value={shareBaseUrl}
                 onChange={(e) => setShareBaseUrl(e.target.value)}
                 placeholder="https://gcetts-cricket.vercel.app"
-                className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-emerald-300 outline-none focus:border-emerald-400"
+                className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-[#ffb703] outline-none focus:border-[#fb8500]"
               />
             </div>
 
@@ -4546,14 +4637,14 @@ function GcettsTournamentApp() {
               <div key={item.key} className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
                 <h4 className="text-sm font-black text-white">{item.title}</h4>
                 <p className="mt-1 text-xs text-slate-400">{item.desc}</p>
-                <div className="mt-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 font-mono text-[11px] text-emerald-300">
+                <div className="mt-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 font-mono text-[11px] text-[#ffb703]">
                   {item.url}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => handleCopyShareLink(item.key, item.url, item.title)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#fb8500] px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-[#ffb703]"
                   >
                     {copiedKey === item.key ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
                     {copiedKey === item.key ? 'Copied!' : 'Copy Link'}
@@ -4562,7 +4653,7 @@ function GcettsTournamentApp() {
                     href={`https://wa.me/?text=${encodeURIComponent(`🏏 GCETTS Cricket Tournament Live!\n${item.url}`)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb8500]/40 bg-[#3b2a3f] px-3.5 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
                   >
                     <Share2Icon className="h-3.5 w-3.5" /> Share on WhatsApp
                   </a>
@@ -4585,11 +4676,11 @@ function GcettsTournamentApp() {
           <div className="space-y-4">
             <form
               onSubmit={handleSaveNewAdminPin}
-              className="rounded-2xl border border-emerald-500/30 bg-slate-900 p-4 sm:p-5"
+              className="rounded-2xl border border-[#fb8500]/35 bg-slate-900 p-4 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-black text-white">Change 6-Digit Admin PIN</h3>
-                <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 font-mono text-[11px] font-bold text-emerald-300">
+                <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 font-mono text-[11px] font-bold text-[#ffb703]">
                   Active PIN: {adminPin}
                 </span>
               </div>
@@ -4613,7 +4704,7 @@ function GcettsTournamentApp() {
                       setPinUpdateBanner('');
                     }}
                     placeholder="Enter 6 digits"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-[#fb8500]"
                   />
                 </div>
                 <div>
@@ -4631,7 +4722,7 @@ function GcettsTournamentApp() {
                       setPinUpdateBanner('');
                     }}
                     placeholder="Re-enter 6 digits"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-[#fb8500]"
                   />
                 </div>
               </div>
@@ -4643,14 +4734,14 @@ function GcettsTournamentApp() {
               )}
 
               {pinUpdateBanner && (
-                <div className="mt-3 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-black text-emerald-200">
+                <div className="mt-3 rounded-xl border border-[#ffb703]/50 bg-[#3b2a3f] px-3.5 py-2.5 text-xs font-black text-[#ffb703]">
                   ✅ {pinUpdateBanner}
                 </div>
               )}
 
               <button
                 type="submit"
-                className="mt-4 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950 transition hover:bg-emerald-400"
+                className="mt-4 rounded-xl bg-[#fb8500] px-5 py-2.5 text-xs font-black text-slate-950 transition hover:bg-[#ffb703]"
               >
                 Save & Lock In New 6-Digit PIN
               </button>
@@ -4678,7 +4769,7 @@ function GcettsTournamentApp() {
                     setCustomLogoUrl(logoUrlDraft.trim());
                     showToast('Logo URL applied!', 'success');
                   }}
-                  className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950"
+                  className="rounded-xl bg-[#fb8500] px-3.5 py-2 text-xs font-black text-slate-950"
                 >
                   Apply
                 </button>
@@ -4738,7 +4829,7 @@ function GcettsTournamentApp() {
   return (
     <div
       className={`min-h-screen w-full overflow-x-hidden font-sans selection:bg-[#fb8500]/30 ${
-        isLightTheme ? 'gcetts-light-theme bg-amber-50/40 text-slate-900' : 'bg-slate-950 text-slate-100'
+        isLightTheme ? 'gcetts-light-theme bg-[#f6f1f7] text-[#3b2a3f]' : 'bg-[#1a121d] text-slate-100'
       }`}
     >
       <style>{`
@@ -4807,32 +4898,34 @@ function GcettsTournamentApp() {
         .crex-bat-anim { animation: crexBatHit 1.2s ease-in-out infinite; transform-origin: 112px 116px; }
         .crex-bowl-anim { animation: crexBowlSpin 1.1s linear infinite; transform-origin: 114px 104px; }
         .crex-celebrate-anim { animation: crexCelebrateJump 0.85s ease-in-out infinite; }
-        .gcetts-light-theme .bg-slate-950 { background-color: #fffdf7 !important; }
+        .gcetts-light-theme .bg-slate-950,
+        .gcetts-light-theme .bg-\\[\\#1a121d\\] { background-color: #f6f1f7 !important; }
         .gcetts-light-theme .bg-slate-950\\/95,
-        .gcetts-light-theme .bg-slate-950\\/90 { background-color: rgba(255, 253, 247, 0.96) !important; }
+        .gcetts-light-theme .bg-slate-950\\/90 { background-color: rgba(246, 241, 247, 0.96) !important; }
         .gcetts-light-theme .bg-slate-950\\/85,
         .gcetts-light-theme .bg-slate-950\\/80,
         .gcetts-light-theme .bg-slate-950\\/75,
         .gcetts-light-theme .bg-slate-950\\/70,
         .gcetts-light-theme .bg-slate-950\\/60,
-        .gcetts-light-theme .bg-slate-950\\/40 { background-color: #fff7e6 !important; }
+        .gcetts-light-theme .bg-slate-950\\/40 { background-color: #efe6f2 !important; }
         .gcetts-light-theme .bg-slate-900,
         .gcetts-light-theme .bg-slate-900\\/95,
         .gcetts-light-theme .bg-slate-900\\/90 { background-color: #ffffff !important; }
         .gcetts-light-theme .bg-slate-800,
-        .gcetts-light-theme .bg-slate-800\\/90 { background-color: #ffedd5 !important; }
+        .gcetts-light-theme .bg-slate-800\\/90 { background-color: #e9dce9 !important; }
         .gcetts-light-theme .border-slate-800,
         .gcetts-light-theme .border-slate-800\\/90,
         .gcetts-light-theme .border-slate-800\\/80,
         .gcetts-light-theme .border-slate-800\\/70,
-        .gcetts-light-theme .border-slate-700 { border-color: rgba(251, 133, 0, 0.28) !important; }
+        .gcetts-light-theme .border-slate-700 { border-color: rgba(59, 42, 63, 0.24) !important; }
         .gcetts-light-theme .text-white,
         .gcetts-light-theme .text-slate-100,
-        .gcetts-light-theme .text-slate-200 { color: #0f172a !important; }
+        .gcetts-light-theme .text-slate-200 { color: #3b2a3f !important; }
         .gcetts-light-theme .text-slate-300,
-        .gcetts-light-theme .text-slate-400 { color: #475569 !important; }
+        .gcetts-light-theme .text-slate-400 { color: #5b4461 !important; }
+        .gcetts-light-theme .text-\\[\\#ffb703\\] { color: #3b2a3f !important; }
         .gcetts-light-theme input,
-        .gcetts-light-theme select { background-color: #ffffff !important; color: #0f172a !important; }
+        .gcetts-light-theme select { background-color: #ffffff !important; color: #3b2a3f !important; }
         @media print {
           .no-print { display: none !important; }
           body { background: #ffffff !important; color: #000000 !important; }
@@ -4907,10 +5000,10 @@ function GcettsTournamentApp() {
               })}
             </nav>
 
-            {/* LIVE STATUS BADGE */}
-            <div className="flex shrink-0 items-center gap-2">
+            {/* TOP-MOST RIGHT CONTROLS: THEME TOGGLE & LIVE STATUS BADGE */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {isPublicViewOnly && (
-                <span className="rounded-full border border-[#ffb703]/50 bg-[#ffb703]/15 px-2.5 py-1 text-[10px] font-black uppercase text-[#ffb703]">
+                <span className="hidden rounded-full border border-[#ffb703]/50 bg-[#ffb703]/15 px-2.5 py-1 text-[10px] font-black uppercase text-[#ffb703] sm:inline-flex">
                   Public View
                 </span>
               )}
@@ -4918,6 +5011,16 @@ function GcettsTournamentApp() {
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#fb8500]" />
                 {peerStatus === 'connected' ? 'LIVE CONNECTED' : peerStatus === 'broadcasting' ? 'HOST LIVE' : 'LIVE SYNC'}
               </span>
+              <button
+                type="button"
+                onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                title={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
+                aria-label={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#fb8500]/50 bg-[#fb8500]/15 px-2.5 text-[10px] font-black uppercase text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
+              >
+                {isLightTheme ? <MoonIcon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{isLightTheme ? 'Dark' : 'Light'}</span>
+              </button>
             </div>
           </div>
 
@@ -5073,26 +5176,26 @@ function GcettsTournamentApp() {
                 onClick={() => setWicketModalOpen(false)}
                 className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-slate-300"
               >
-            {/* TOP-MOST RIGHT CONTROLS: THEME TOGGLE & LIVE STATUS BADGE */}
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              {isPublicViewOnly && (
-                <span className="hidden rounded-full border border-[#ffb703]/50 bg-[#ffb703]/15 px-2.5 py-1 text-[10px] font-black uppercase text-[#ffb703] sm:inline-flex">
-                  Public View
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#fb8500]/45 bg-[#fb8500]/15 px-2.5 py-1 text-[10px] font-black text-[#ffb703]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#fb8500]" />
-                {peerStatus === 'connected' ? 'LIVE CONNECTED' : peerStatus === 'broadcasting' ? 'HOST LIVE' : 'LIVE SYNC'}
-              </span>
+                Cancel
+              </button>
               <button
                 type="button"
-                onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-                title={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
-                aria-label={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
-                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#fb8500]/50 bg-[#fb8500]/15 px-2.5 text-[10px] font-black uppercase text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
+                onClick={() => {
+                  recordBall({
+                    runs: 0,
+                    isWicket: true,
+                    dismissalKind: wicketType,
+                    fielder: wicketFielder.trim(),
+                    outSlot: 'striker',
+                    newBatter: nextBatterInput.trim()
+                  });
+                  setWicketModalOpen(false);
+                  setWicketFielder('');
+                  setNextBatterInput('');
+                }}
+                className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
-                {isLightTheme ? <MoonIcon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{isLightTheme ? 'Dark' : 'Light'}</span>
+                Confirm OUT!
               </button>
             </div>
           </div>
@@ -5220,8 +5323,8 @@ function GcettsTournamentApp() {
               toast.type === 'error'
                 ? 'border-rose-400/50 bg-rose-950/95 text-rose-200'
                 : toast.type === 'success'
-                ? 'border-emerald-400/50 bg-emerald-950/95 text-emerald-200'
-                : 'border-sky-400/50 bg-slate-900/95 text-slate-100'
+                ? 'border-[#ffb703]/60 bg-[#3b2a3f] text-[#ffb703]'
+                : 'border-[#fb8500]/50 bg-[#3b2a3f] text-white'
             }`}
           >
             {toast.msg}
