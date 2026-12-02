@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 // ============================================================================
-// STORAGE & LIVE BROADCAST CONSTANTS
+// STORAGE KEYS (PERSISTENT PIN, THEME, & TOURNAMENT STATE)
 // ============================================================================
 const PIN_STORAGE_KEY = 'gcetts_admin_pin_v1';
-const STATE_STORAGE_KEY = 'gcetts_tournament_state_v2';
+const STATE_STORAGE_KEY = 'gcetts_tournament_state_v1';
 const LOGO_STORAGE_KEY = 'gcetts_custom_logo_v1';
+const THEME_STORAGE_KEY = 'gcetts_ui_theme_v1';
 const DEFAULT_ADMIN_PIN = '123456';
-const MASTER_PEER_ROOM_ID = 'gcetts-serampore-live-master-v1';
+const MASTER_LIVE_PEER_ID = 'gcetts-serampore-live-master-v1';
 
 // ============================================================================
 // ERROR BOUNDARY FOR RESILIENT RUNTIME RECOVERY
@@ -26,9 +27,9 @@ class TournamentErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center shadow-2xl">
-            <h2 className="text-lg font-black text-rose-400">Display Recovery Mode</h2>
+        <div className="flex min-h-screen items-center justify-center bg-[#1a121d] p-6 text-slate-100">
+          <div className="w-full max-w-md rounded-2xl border border-[#fb8500]/50 bg-[#241928] p-6 text-center shadow-2xl">
+            <h2 className="text-lg font-black text-[#ffb703]">Display Recovery Mode</h2>
             <p className="mt-2 text-xs text-slate-300">{this.state.message}</p>
             <button
               type="button"
@@ -61,6 +62,26 @@ const IconBase = ({ className = 'h-4 w-4', children }) => (
   >
     {children}
   </svg>
+);
+
+const SunIcon = ({ className }) => (
+  <IconBase className={className}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2" />
+    <path d="M12 20v2" />
+    <path d="m4.93 4.93 1.41 1.41" />
+    <path d="m17.66 17.66 1.41 1.41" />
+    <path d="M2 12h2" />
+    <path d="M20 12h2" />
+    <path d="m6.34 17.66-1.41 1.41" />
+    <path d="m19.07 4.93-1.41 1.41" />
+  </IconBase>
+);
+
+const MoonIcon = ({ className }) => (
+  <IconBase className={className}>
+    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+  </IconBase>
 );
 
 const RadioIcon = ({ className }) => (
@@ -144,11 +165,12 @@ const SettingsIcon = ({ className }) => (
   </IconBase>
 );
 
-const PrinterIcon = ({ className }) => (
+const FileDownIcon = ({ className }) => (
   <IconBase className={className}>
-    <polyline points="6 9 6 2 18 2 18 9" />
-    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-    <rect x="6" y="14" width="12" height="8" />
+    <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+    <polyline points="14 2 14 8 20 8" />
+    <path d="M12 18v-6" />
+    <path d="m9 15 3 3 3-3" />
   </IconBase>
 );
 
@@ -236,26 +258,6 @@ const WifiIcon = ({ className }) => (
   </IconBase>
 );
 
-const SunIcon = ({ className }) => (
-  <IconBase className={className}>
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2" />
-    <path d="M12 20v2" />
-    <path d="m4.93 4.93 1.41 1.41" />
-    <path d="m17.66 17.66 1.41 1.41" />
-    <path d="M2 12h2" />
-    <path d="M20 12h2" />
-    <path d="m6.34 17.66-1.41 1.41" />
-    <path d="m19.07 4.93-1.41 1.41" />
-  </IconBase>
-);
-
-const MoonIcon = ({ className }) => (
-  <IconBase className={className}>
-    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-  </IconBase>
-);
-
 const MaximizeIcon = ({ className }) => (
   <IconBase className={className}>
     <polyline points="15 3 21 3 21 9" />
@@ -271,6 +273,13 @@ const MinimizeIcon = ({ className }) => (
     <polyline points="20 10 14 10 14 4" />
     <line x1="14" y1="10" x2="21" y2="3" />
     <line x1="3" y1="21" x2="10" y2="14" />
+  </IconBase>
+);
+
+const RotateCcwIcon = ({ className }) => (
+  <IconBase className={className}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
   </IconBase>
 );
 
@@ -472,47 +481,17 @@ function copyTextToClipboard(text) {
 
 function isSandboxedEnvironment() {
   try {
-    if (typeof window === 'undefined') return true;
-    const href = window.location.href || '';
-    const origin = window.location.origin || '';
-    if (
+    const href = String(window.location.href || '');
+    const origin = String(window.location.origin || '');
+    return (
       href.startsWith('about:') ||
       href.startsWith('blob:') ||
-      href.startsWith('data:') ||
-      origin === 'null'
-    ) {
-      return true;
-    }
+      origin === 'null' ||
+      window.self !== window.top
+    );
   } catch (e) {
     return true;
   }
-  return false;
-}
-
-function loadPeerJsScript() {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || isSandboxedEnvironment()) {
-      resolve(null);
-      return;
-    }
-    if (window.Peer) {
-      resolve(window.Peer);
-      return;
-    }
-    const existing = document.getElementById('gcetts-peerjs-cdn');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(window.Peer || null));
-      existing.addEventListener('error', () => resolve(null));
-      return;
-    }
-    const script = document.createElement('script');
-    script.id = 'gcetts-peerjs-cdn';
-    script.src = 'https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js';
-    script.async = true;
-    script.onload = () => resolve(window.Peer || null);
-    script.onerror = () => resolve(null);
-    document.head.appendChild(script);
-  });
 }
 
 // ============================================================================
@@ -563,7 +542,7 @@ const OFFICIAL_GCETTS_TEAMS = [
     id: 'C',
     name: 'Team C',
     shortName: 'TMC',
-    color: '#ffb703',
+    color: '#fb8500',
     streamLabel: 'IT',
     players: [
       { name: 'ABHIRUP LAYEK', stream: 'IT' },
@@ -583,7 +562,7 @@ const OFFICIAL_GCETTS_TEAMS = [
     id: 'D',
     name: 'Team D',
     shortName: 'TMD',
-    color: '#fb8500',
+    color: '#ffb703',
     streamLabel: 'IT',
     players: [
       { name: 'ANKIT DEY', stream: 'IT' },
@@ -603,7 +582,7 @@ const OFFICIAL_GCETTS_TEAMS = [
     id: 'E',
     name: 'Team E',
     shortName: 'TME',
-    color: '#ffb703',
+    color: '#fb8500',
     streamLabel: 'CSE & IT',
     players: [
       { name: 'SUBHAM DE', stream: 'CSE' },
@@ -679,13 +658,13 @@ function createInitialMatch(team1Id = 'A', team2Id = 'B', oversLimit = 8) {
 }
 
 // ============================================================================
-// PRE-LOADED OFFICIAL MATCH SHEET: TEAM A vs TEAM C (2026-12-02)
+// PRE-LOADED OFFICIAL MATCH RESULT: TEAM A VS TEAM C (2026-12-02)
 // ============================================================================
-function createDec2OfficialMatch() {
+function createDec2CompletedMatch() {
   return {
     id: 'M-2026-12-02-AC',
     title: 'GCETTS Cricket 1st Year • Team A vs Team C',
-    date: '2026-12-02',
+    date: '02 Dec 2026',
     oversLimit: 8,
     team1Id: 'A',
     team2Id: 'C',
@@ -702,10 +681,10 @@ function createDec2OfficialMatch() {
         bowlingTeamId: 'C',
         runs: 53,
         wickets: 7,
-        legalBalls: 45, // 7.3 overs
+        legalBalls: 45,
         extras: { wd: 2, nb: 3, b: 0, lb: 0 },
         striker: 'SUDIP CHOWDHURY',
-        nonStriker: 'SUVODIP MAHATA',
+        nonStriker: '',
         bowler: 'SUBHENDU JANA',
         battingOrder: [
           'SOURAV DAS',
@@ -735,29 +714,29 @@ function createDec2OfficialMatch() {
           'SAYAN MANDAL'
         ],
         bowlers: {
-          'SADIKUL HOQUE': { balls: 12, runs: 11, wickets: 0, dots: 4 },
+          'SADIKUL HOQUE': { balls: 12, runs: 11, wickets: 0, dots: 5 },
           'ABHIRUP LAYEK': { balls: 12, runs: 12, wickets: 4, dots: 6 },
           'RUPAM PAL': { balls: 6, runs: 10, wickets: 0, dots: 1 },
-          'SUBHENDU JANA': { balls: 9, runs: 14, wickets: 1, dots: 2 },
+          'SUBHENDU JANA': { balls: 9, runs: 14, wickets: 1, dots: 3 },
           'SAYAN MANDAL': { balls: 6, runs: 6, wickets: 2, dots: 3 }
         },
         fow: [
-          { wicketNum: 1, player: 'SOURAV DAS', score: 13, overs: '2.0' },
-          { wicketNum: 2, player: 'SUJIT GHOSH', score: 46, overs: '5.3' },
-          { wicketNum: 3, player: 'ULHAS MONDAL', score: 46, overs: '5.5' },
-          { wicketNum: 4, player: 'ARINDAM MALAKAR', score: 46, overs: '6.0' },
-          { wicketNum: 5, player: 'SOMNATH HALDER', score: 47, overs: '6.2' },
-          { wicketNum: 6, player: 'SANTOSH KAMILA', score: 52, overs: '7.0' },
-          { wicketNum: 7, player: 'REDDHI BANDOPADHYAY', score: 53, overs: '7.3' }
+          { wicketNum: 1, score: 13, overs: '2.0', player: 'SOURAV DAS' },
+          { wicketNum: 2, score: 46, overs: '5.3', player: 'SUJIT GHOSH' },
+          { wicketNum: 3, score: 46, overs: '5.5', player: 'ULHAS MONDAL' },
+          { wicketNum: 4, score: 46, overs: '6.0', player: 'ARINDAM MALAKAR' },
+          { wicketNum: 5, score: 47, overs: '6.2', player: 'SOMNATH HALDER' },
+          { wicketNum: 6, score: 52, overs: '7.0', player: 'SANTOSH KAMILA' },
+          { wicketNum: 7, score: 53, overs: '7.3', player: 'REDDHI BANDOPADHYAY' }
         ],
-        currentOverBalls: ['0', '1', 'W'],
+        currentOverBalls: [],
         ballHistory: [],
         commentary: [
           {
             id: 101,
             over: '7.3',
             label: 'W',
-            text: 'WICKET! REDDHI BANDOPADHYAY c - b SUBHENDU JANA! Team A finish at 53/7 (7.3 ov).'
+            text: 'SUBHENDU JANA to REDDHI BANDOPADHYAY, WICKET! Team A finishes at 53/7.'
           }
         ]
       },
@@ -766,7 +745,7 @@ function createDec2OfficialMatch() {
         bowlingTeamId: 'A',
         runs: 55,
         wickets: 6,
-        legalBalls: 47, // 7.5 overs
+        legalBalls: 47,
         extras: { wd: 2, nb: 4, b: 0, lb: 0 },
         striker: 'JNANENDRA MOHON MAITY',
         nonStriker: 'SAYAN MONDAL',
@@ -783,7 +762,7 @@ function createDec2OfficialMatch() {
         ],
         batters: {
           'SAYAN MANDAL': { runs: 4, balls: 10, fours: 0, sixes: 0, isOut: true, dismissal: 'st - b SUJIT GHOSH' },
-          'ABHIRUP LAYEK': { runs: 0, balls: 1, fours: 0, sixes: 0, isOut: true, dismissal: 'c SUDIP CHOWDHURY b ULHAS MONDAL' },
+          'ABHIRUP LAYEK': { runs: 0, balls: 1, fours: 0, sixes: 0, isOut: true, dismissal: 'c SUDIP b ULHAS MONDAL' },
           'SADIKUL HOQUE': { runs: 4, balls: 2, fours: 1, sixes: 0, isOut: true, dismissal: 'c - b ULHAS MONDAL' },
           'SAGUN KUMAR SAREN': { runs: 0, balls: 2, fours: 0, sixes: 0, isOut: true, dismissal: 'b ULHAS MONDAL' },
           'RUPAM PAL': { runs: 7, balls: 9, fours: 0, sixes: 0, isOut: true, dismissal: 'c - b SUJIT GHOSH' },
@@ -806,21 +785,21 @@ function createDec2OfficialMatch() {
           'SOMNATH HALDER': { balls: 6, runs: 6, wickets: 0, dots: 2 }
         },
         fow: [
-          { wicketNum: 1, player: 'ABHIRUP LAYEK', score: 2, overs: '0.1' },
-          { wicketNum: 2, player: 'SADIKUL HOQUE', score: 6, overs: '0.3' },
-          { wicketNum: 3, player: 'SAGUN KUMAR SAREN', score: 6, overs: '0.5' },
-          { wicketNum: 4, player: 'SAYAN MANDAL', score: 17, overs: '3.4' },
-          { wicketNum: 5, player: 'RUPAM PAL', score: 19, overs: '4.0' },
-          { wicketNum: 6, player: 'SUBHENDU JANA', score: 40, overs: '6.3' }
+          { wicketNum: 1, score: 2, overs: '0.1', player: 'ABHIRUP LAYEK' },
+          { wicketNum: 2, score: 6, overs: '0.3', player: 'SADIKUL HOQUE' },
+          { wicketNum: 3, score: 6, overs: '0.5', player: 'SAGUN KUMAR SAREN' },
+          { wicketNum: 4, score: 17, overs: '3.4', player: 'SAYAN MANDAL' },
+          { wicketNum: 5, score: 19, overs: '4.0', player: 'RUPAM PAL' },
+          { wicketNum: 6, score: 40, overs: '6.3', player: 'SUBHENDU JANA' }
         ],
-        currentOverBalls: ['1', '4', '0', '4', '2'],
+        currentOverBalls: [],
         ballHistory: [],
         commentary: [
           {
             id: 201,
             over: '7.5',
             label: '4',
-            text: 'WINNING RUNS! JNANENDRA MOHON MAITY (18*) & SAYAN MONDAL (8*) seal a 2-wicket victory for Team C (55/6)!'
+            text: 'Team C chases down 55/6 in 7.5 overs! Team C won by 2 wickets.'
           }
         ]
       }
@@ -829,76 +808,46 @@ function createDec2OfficialMatch() {
 }
 
 // ============================================================================
-// REALISTIC AMPHITHEATER CRICKET STADIUM WITH FULL-SCREEN BROADCAST MODE
+// REALISTIC AMPHITHEATER CRICKET STADIUM COMPONENT (DARK NIGHT + LIGHT MORNING)
 // ============================================================================
 const CricketStadium = ({
   striker,
   nonStriker,
   bowler,
-  strikerStats,
-  nonStrikerStats,
-  bowlerStats,
-  scoreSummary,
-  oversSummary,
-  battingColor = '#fb8500',
-  bowlingColor = '#ffb703',
   activePopup,
   battingTeamName,
   bowlingTeamName,
+  isFullScreen = false,
+  onToggleFullScreen,
+  scoreRuns = 0,
+  scoreWickets = 0,
+  scoreOvers = '0.0',
+  oversLimit = 8,
+  bowlersUsedCount = 0,
   isLightTheme = false
 }) => {
-  const [isFullScreen, setIsFullScreen] = useState(false);
-  const stadiumContainerRef = useRef(null);
-
-  const isFour = activePopup?.type === 'FOUR';
-  const isSix = activePopup?.type === 'SIX';
-  const isWicket = activePopup?.type === 'WICKET';
-  const isDot = activePopup?.type === 'DOT';
-  const isRuns = activePopup?.type === 'RUNS';
-  const isExtra = activePopup?.type === 'EXTRA';
+  const popupType = activePopup?.type || '';
+  const isFour = popupType === 'FOUR';
+  const isSix = popupType === 'SIX';
+  const isWicket = popupType === 'WICKET';
+  const isDot = popupType === 'DOT';
+  const isSingleRun = ['1', '2', '3'].includes(popupType);
+  const isExtra = ['WIDE', 'NO BALL', 'BYE', 'LEG BYE'].includes(popupType);
   const isExcited = isFour || isSix || isWicket;
 
-  const toggleFullScreen = async () => {
-    const nextState = !isFullScreen;
-    setIsFullScreen(nextState);
-    try {
-      if (nextState && stadiumContainerRef.current?.requestFullscreen && !document.fullscreenElement) {
-        await stadiumContainerRef.current.requestFullscreen();
-      } else if (!nextState && document.fullscreenElement && document.exitFullscreen) {
-        await document.exitFullscreen();
-      }
-    } catch (err) {
-      // Fallback CSS fixed full-viewport overlay handles Safari/iOS seamlessly
-    }
-  };
-
-  useEffect(() => {
-    const onFsChange = () => {
-      if (!document.fullscreenElement) {
-        setIsFullScreen(false);
-      }
-    };
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && isFullScreen) {
-        setIsFullScreen(false);
-      }
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFsChange);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isFullScreen]);
+  const battingPlateColor = isLightTheme ? '#FFA259' : '#fb8500';
+  const bowlingPlateColor = isLightTheme ? '#FF7E7E' : '#ffb703';
 
   const spectators = useMemo(() => {
-    const palette = ['#fb8500', '#ffb703', '#ffffff', '#fb8500', '#ffb703', '#f8fafc'];
+    const palette = isLightTheme
+      ? ['#FFEDB9', '#FFCB56', '#FFA259', '#FF7E7E', '#ffffff', '#f59e0b', '#fb7185', '#fde68a']
+      : ['#fb8500', '#ffb703', '#f8fafc', '#fed7aa', '#fde68a', '#fdba74', '#ffffff', '#fb923c'];
     const items = [];
     const tiers = [
-      { rx: 378, ry: 205, count: 72, r: 3.2 },
-      { rx: 356, ry: 193, count: 66, r: 3.1 },
-      { rx: 330, ry: 178, count: 60, r: 3.0 },
-      { rx: 308, ry: 165, count: 54, r: 2.9 }
+      { rx: 378, ry: 205, count: 68, r: 3.1 },
+      { rx: 356, ry: 193, count: 62, r: 3.0 },
+      { rx: 330, ry: 178, count: 58, r: 2.9 },
+      { rx: 308, ry: 165, count: 52, r: 2.8 }
     ];
     tiers.forEach((tier, tIdx) => {
       for (let i = 0; i < tier.count; i++) {
@@ -910,12 +859,12 @@ const CricketStadium = ({
         const x = 400 + Math.cos(angle) * tier.rx + jitterX;
         const y = 232 + Math.sin(angle) * tier.ry + jitterY;
         const color = palette[(i * 7 + tIdx * 3) % palette.length];
-        const hasFlag = (i + tIdx) % 10 === 0;
+        const hasFlag = (i + tIdx) % 11 === 0;
         items.push({ id: `${tIdx}-${i}`, x, y, r: tier.r, color, hasFlag });
       }
     });
     return items;
-  }, []);
+  }, [isLightTheme]);
 
   const fielders = [
     { x: 255, y: 185 }, { x: 545, y: 188 },
@@ -925,77 +874,102 @@ const CricketStadium = ({
     { x: 400, y: 122 }
   ];
 
-  const getPopupStyle = () => {
-    if (isSix) {
-      return {
-        ring: 'border-[#ffb703] shadow-[0_0_50px_rgba(255,183,3,0.45)]',
-        topBar: 'from-[#fb8500] via-[#ffb703] to-[#fb8500]',
-        pill: 'bg-[#ffb703] text-slate-950',
-        badge: 'GCETTS MAXIMUM',
-        headline: '6 RUNS • SIX!',
-        headlineColor: 'text-[#ffb703]'
-      };
-    }
-    if (isFour) {
-      return {
-        ring: 'border-[#fb8500] shadow-[0_0_50px_rgba(251,133,0,0.45)]',
-        topBar: 'from-[#ffb703] via-[#fb8500] to-[#ffb703]',
-        pill: 'bg-[#fb8500] text-slate-950',
-        badge: 'GCETTS BOUNDARY',
-        headline: '4 RUNS • FOUR!',
-        headlineColor: 'text-[#fb8500]'
-      };
-    }
-    if (isWicket) {
-      return {
-        ring: 'border-[#fb8500] shadow-[0_0_50px_rgba(251,133,0,0.5)]',
-        topBar: 'from-[#fb8500] to-[#ffb703]',
-        pill: 'bg-[#fb8500] text-slate-950',
-        badge: 'DISMISSAL ALERT',
-        headline: 'OUT! WICKET!',
-        headlineColor: 'text-[#ffb703]'
-      };
-    }
-    if (isDot) {
-      return {
-        ring: 'border-[#ffb703]/50 shadow-2xl',
-        topBar: 'from-[#fb8500]/60 to-[#ffb703]/60',
-        pill: 'bg-slate-800 text-[#ffb703] border border-[#ffb703]/40',
-        badge: 'GOOD DELIVERY',
-        headline: '0 • DOT BALL',
-        headlineColor: 'text-white'
-      };
-    }
-    if (isExtra) {
-      return {
-        ring: 'border-[#ffb703]/70 shadow-2xl',
-        topBar: 'from-[#ffb703] to-[#fb8500]',
-        pill: 'bg-[#ffb703]/20 text-[#ffb703] border border-[#ffb703]/50',
-        badge: 'EXTRA DELIVERY',
-        headline: activePopup?.headline || 'EXTRA +1',
-        headlineColor: 'text-[#ffb703]'
-      };
-    }
-    return {
-      ring: 'border-[#fb8500]/70 shadow-2xl',
-      topBar: 'from-[#fb8500] to-[#ffb703]',
-      pill: 'bg-[#fb8500]/20 text-[#ffb703] border border-[#fb8500]/50',
-      badge: 'RUNNING BETWEEN WICKETS',
-      headline: activePopup?.headline || 'RUNS SCORED',
-      headlineColor: 'text-white'
-    };
-  };
+  const renderPopupOverlay = () => {
+    if (!activePopup) return null;
 
-  const popupUi = activePopup ? getPopupStyle() : null;
+    let badgeLabel = 'LIVE DELIVERY';
+    let mainTitle = activePopup.title || popupType;
+    let accentBg = isLightTheme
+      ? 'from-[#FFEDB9]/95 via-[#ffffff]/95 to-[#FFCB56]/95 border-[#FFA259]'
+      : 'from-[#1a121d]/95 via-[#2a1d2e]/95 to-[#3b2a3f]/95 border-[#fb8500]';
+    let topBarGradient = isLightTheme
+      ? 'from-[#FF7E7E] via-[#FFA259] to-[#FFCB56]'
+      : 'from-[#fb8500] via-[#ffb703] to-[#fb8500]';
+    let titleColor = isLightTheme
+      ? 'from-[#9a3412] via-[#c2410c] to-[#be123c]'
+      : 'from-[#ffb703] via-[#fb8500] to-[#ffb703]';
+    let glowShadow = isLightTheme
+      ? 'shadow-[0_20px_50px_rgba(255,162,89,0.4)]'
+      : 'shadow-[0_20px_50px_rgba(251,133,0,0.35)]';
+
+    if (isSix) {
+      badgeLabel = 'MAXIMUM • OVER THE ROPES';
+      mainTitle = 'SIX! 6';
+      accentBg = isLightTheme
+        ? 'from-[#FFEDB9]/95 via-[#FFCB56]/95 to-[#FFA259]/95 border-[#FF7E7E]'
+        : 'from-[#1a121d]/95 via-[#3b2a3f]/95 to-[#2a1d2e]/95 border-[#ffb703]';
+      glowShadow = isLightTheme
+        ? 'shadow-[0_24px_60px_rgba(255,126,126,0.45)]'
+        : 'shadow-[0_24px_60px_rgba(255,183,3,0.45)]';
+    } else if (isFour) {
+      badgeLabel = 'BOUNDARY • BULLET SHOT';
+      mainTitle = 'FOUR! 4';
+    } else if (isWicket) {
+      badgeLabel = 'BREAKTHROUGH • OUT';
+      mainTitle = 'WICKET!';
+      accentBg = isLightTheme
+        ? 'from-[#FF7E7E]/95 via-[#FFEDB9]/95 to-[#FFA259]/95 border-[#be123c]'
+        : 'from-[#1a121d]/95 via-[#3b2a3f]/95 to-[#2a1d2e]/95 border-[#fb8500]';
+    } else if (isDot) {
+      badgeLabel = 'TIGHT BOWLING';
+      mainTitle = 'DOT • 0';
+    } else if (isSingleRun) {
+      badgeLabel = 'RUNNING BETWEEN WICKETS';
+      mainTitle = popupType === '1' ? '1 RUN' : `${popupType} RUNS`;
+    } else if (isExtra) {
+      badgeLabel = 'EXTRA DELIVERY';
+      mainTitle = activePopup.title || 'EXTRA';
+    }
+
+    return (
+      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4">
+        <div
+          key={activePopup.id}
+          className={`gcetts-pop-banner relative w-full max-w-[270px] overflow-hidden rounded-3xl border bg-gradient-to-br px-5 py-4 text-center backdrop-blur-xl sm:max-w-[330px] sm:px-7 sm:py-5 ${accentBg} ${glowShadow}`}
+        >
+          <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${topBarGradient}`} />
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[9px] font-black uppercase tracking-[0.2em] ${
+              isLightTheme
+                ? 'border-[#FFA259] bg-[#FFEDB9] text-[#7c2d12]'
+                : 'border-[#fb8500]/40 bg-[#3b2a3f]/80 text-[#ffb703]'
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 animate-ping rounded-full ${isLightTheme ? 'bg-[#FF7E7E]' : 'bg-[#fb8500]'}`} />
+            {badgeLabel}
+          </div>
+          <div
+            className={`mt-1.5 bg-gradient-to-r bg-clip-text text-3xl font-black tracking-tight text-transparent sm:text-5xl ${titleColor}`}
+          >
+            {mainTitle}
+          </div>
+          {activePopup.subtitle && (
+            <div className={`mt-1.5 text-xs font-extrabold sm:text-sm ${isLightTheme ? 'text-[#241610]' : 'text-slate-200'}`}>
+              {activePopup.subtitle}
+            </div>
+          )}
+          <div className={`mx-auto mt-3 h-1 w-24 overflow-hidden rounded-full ${isLightTheme ? 'bg-[#FFA259]/35' : 'bg-[#3b2a3f]'}`}>
+            <div className={`gcetts-toast-progress h-full bg-gradient-to-r ${topBarGradient}`} />
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
-      ref={stadiumContainerRef}
+      className={
+        isFullScreen
+          ? `fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col items-center justify-center overflow-hidden ${
+              isLightTheme ? 'bg-[#FFEDB9]' : 'bg-[#1a121d]'
+            }`
+          : `relative w-full overflow-hidden rounded-2xl border shadow-2xl ${
+              isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]' : 'border-[#fb8500]/30 bg-[#1a121d]'
+            }`
+      }
       style={
         isFullScreen
           ? {
-              height: '100dvh',
-              width: '100vw',
               paddingTop: 'env(safe-area-inset-top, 0px)',
               paddingBottom: 'env(safe-area-inset-bottom, 0px)',
               paddingLeft: 'env(safe-area-inset-left, 0px)',
@@ -1003,102 +977,173 @@ const CricketStadium = ({
             }
           : undefined
       }
-      className={
-        isFullScreen
-          ? 'fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-slate-950'
-          : 'relative w-full overflow-hidden rounded-2xl border border-[#fb8500]/35 bg-slate-950 shadow-2xl'
-      }
     >
-      {/* NORMAL VIEW STADIUM HEADER */}
+      {/* NORMAL MODE HEADER BAR */}
       {!isFullScreen && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2 text-[10px] sm:px-3.5 sm:text-[11px]">
-          <div className="flex items-center gap-1.5 font-bold text-slate-200">
-            <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-[#fb8500]" />
-            <span>GCETTS MAIN GROUND</span>
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-[10px] sm:px-3.5 sm:text-[11px] ${
+            isLightTheme
+              ? 'border-[#FFA259] bg-[#FFEDB9] text-[#241610]'
+              : 'border-[#fb8500]/25 bg-[#241928] text-slate-200'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 font-bold">
+            <span className={`inline-flex h-2 w-2 animate-pulse rounded-full ${isLightTheme ? 'bg-[#FF7E7E]' : 'bg-[#fb8500]'}`} />
+            <span>GCETTS CRICKET GROUND</span>
+            {isLightTheme && (
+              <span className="rounded-full bg-[#FFCB56] px-2 py-0.5 text-[9px] font-black text-[#241610]">
+                ☀️ MORNING MATCH
+              </span>
+            )}
           </div>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden items-center gap-1.5 font-bold text-[#ffb703] sm:flex">
-              <span>{battingTeamName} (BAT)</span>
+          <div className="flex items-center gap-2.5">
+            <div className="hidden items-center gap-1.5 font-bold sm:flex">
+              <span className={isLightTheme ? 'text-[#9a3412]' : 'text-[#fb8500]'}>{battingTeamName} (BAT)</span>
               <span className="text-slate-500">vs</span>
-              <span className="text-[#fb8500]">{bowlingTeamName} (BOWL)</span>
+              <span className={isLightTheme ? 'text-[#241610]' : 'text-[#ffb703]'}>{bowlingTeamName} (BOWL)</span>
             </div>
-
-            <button
-              type="button"
-              onClick={toggleFullScreen}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ffb703]/50 bg-[#fb8500]/20 px-2.5 py-1 text-[10px] font-black uppercase text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
-            >
-              <MaximizeIcon className="h-3.5 w-3.5" />
-              <span>Full Screen</span>
-            </button>
+            {onToggleFullScreen && (
+              <button
+                type="button"
+                onClick={onToggleFullScreen}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-black transition ${
+                  isLightTheme
+                    ? 'bg-[#FFA259] text-[#241610] hover:bg-[#FFCB56]'
+                    : 'bg-[#fb8500] text-slate-950 hover:bg-[#ffb703]'
+                }`}
+              >
+                <MaximizeIcon className="h-3 w-3" />
+                <span>Full Screen</span>
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      {/* CRICKET STADIUM FIELD & CROWD GALLERY VIEW */}
-      <div
-        className={`relative flex select-none items-center justify-center ${
-          isLightTheme ? 'bg-[#e6eef8]' : 'bg-slate-950'
-        } ${
-          isFullScreen ? 'h-full w-full flex-1' : 'aspect-[16/9] w-full'
-        }`}
-      >
-        <svg
-          viewBox="0 0 800 450"
-          className="h-full w-full"
-          preserveAspectRatio="xMidYMid meet"
+      {/* FULL-SCREEN FLOATING EXIT BUTTON */}
+      {isFullScreen && onToggleFullScreen && (
+        <button
+          type="button"
+          onClick={onToggleFullScreen}
+          style={{
+            top: 'max(0.75rem, env(safe-area-inset-top, 0.75rem))',
+            right: 'max(0.75rem, env(safe-area-inset-right, 0.75rem))'
+          }}
+          className={`fixed z-30 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-black shadow-2xl backdrop-blur-md transition active:scale-95 ${
+            isLightTheme
+              ? 'border-[#FFA259] bg-[#FFEDB9]/95 text-[#241610] hover:bg-[#FFCB56]'
+              : 'border-[#fb8500]/50 bg-[#1a121d]/90 text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950'
+          }`}
         >
+          <MinimizeIcon className="h-3.5 w-3.5" />
+          <span>Exit Full Screen</span>
+        </button>
+      )}
+
+      {/* STADIUM ARENA SVG */}
+      <div
+        className={
+          isFullScreen
+            ? `relative flex h-full w-full select-none items-center justify-center ${
+                isLightTheme ? 'bg-[#FFEDB9]' : 'bg-[#1a121d]'
+              }`
+            : `relative aspect-[16/9] w-full select-none ${isLightTheme ? 'bg-[#FFEDB9]' : 'bg-[#1a121d]'}`
+        }
+      >
+        <svg viewBox="0 0 800 450" className="h-full w-full" preserveAspectRatio="xMidYMid meet">
           <defs>
             <radialGradient id="stadiumNightSky" cx="50%" cy="45%" r="65%">
-              <stop offset="0%" stopColor="#1e293b" />
-              <stop offset="65%" stopColor="#0f172a" />
-              <stop offset="100%" stopColor="#020617" />
+              <stop offset="0%" stopColor="#3b2a3f" />
+              <stop offset="65%" stopColor="#241928" />
+              <stop offset="100%" stopColor="#1a121d" />
             </radialGradient>
             <linearGradient id="stadiumMorningSky" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#fef3c7" />
-              <stop offset="45%" stopColor="#bae6fd" />
-              <stop offset="100%" stopColor="#e2e8f0" />
+              <stop offset="0%" stopColor="#FFEDB9" />
+              <stop offset="50%" stopColor="#FFCB56" />
+              <stop offset="100%" stopColor="#FFA259" />
             </linearGradient>
-            <linearGradient id="morningSunlightBeam" x1="0%" y1="0%" x2="85%" y2="95%">
-              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.48" />
-              <stop offset="50%" stopColor="#fef9c3" stopOpacity="0.22" />
+
+            <linearGradient id="morningSunlightBeam" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFEDB9" stopOpacity="0.55" />
+              <stop offset="50%" stopColor="#FFCB56" stopOpacity="0.22" />
               <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
             </linearGradient>
+
             <radialGradient id="turfGlow" cx="50%" cy="50%" r="52%">
-              <stop offset="0%" stopColor={isLightTheme ? '#4ade80' : '#22c55e'} />
-              <stop offset="62%" stopColor={isLightTheme ? '#22c55e' : '#15803d'} />
-              <stop offset="100%" stopColor={isLightTheme ? '#16a34a' : '#14532d'} />
+              <stop offset="0%" stopColor="#22c55e" />
+              <stop offset="62%" stopColor="#15803d" />
+              <stop offset="100%" stopColor="#14532d" />
             </radialGradient>
+            <radialGradient id="turfMorningGlow" cx="35%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#4ade80" />
+              <stop offset="55%" stopColor="#22c55e" />
+              <stop offset="100%" stopColor="#16a34a" />
+            </radialGradient>
+
             <radialGradient id="floodHalo" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ffb703" stopOpacity="0.88" />
-              <stop offset="45%" stopColor="#fb8500" stopOpacity="0.3" />
+              <stop offset="0%" stopColor="#ffb703" stopOpacity="0.92" />
+              <stop offset="45%" stopColor="#fb8500" stopOpacity="0.32" />
               <stop offset="100%" stopColor="#fb8500" stopOpacity="0" />
             </radialGradient>
             <linearGradient id="pitchClay" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#e7d3ad" />
-              <stop offset="50%" stopColor="#d6ba8a" />
-              <stop offset="100%" stopColor="#c5a470" />
+              <stop offset="0%" stopColor="#f3e1bd" />
+              <stop offset="50%" stopColor="#e2c794" />
+              <stop offset="100%" stopColor="#cfa972" />
             </linearGradient>
             <clipPath id="groundClip">
               <ellipse cx="400" cy="232" rx="264" ry="140" />
             </clipPath>
           </defs>
 
-          <rect x="0" y="0" width="800" height="450" fill={isLightTheme ? 'url(#stadiumMorningSky)' : 'url(#stadiumNightSky)'} />
-          <ellipse cx="400" cy="232" rx="394" ry="215" fill={isLightTheme ? '#5b4461' : '#1e293b'} stroke={isLightTheme ? '#3b2a3f' : '#334155'} strokeWidth="3" />
-          <ellipse cx="400" cy="232" rx="386" ry="209" fill={isLightTheme ? '#3b2a3f' : '#0f172a'} stroke={isLightTheme ? '#7e6385' : '#475569'} strokeWidth="1.5" />
+          {/* Sky Backdrop (Night in Dark Mode, Morning Sky in Light Mode) */}
+          <rect
+            x="0"
+            y="0"
+            width="800"
+            height="450"
+            fill={isLightTheme ? 'url(#stadiumMorningSky)' : 'url(#stadiumNightSky)'}
+          />
+
+          {/* Outer Amphitheater Tiers */}
+          <ellipse
+            cx="400"
+            cy="232"
+            rx="394"
+            ry="215"
+            fill={isLightTheme ? '#FFCB56' : '#3b2a3f'}
+            stroke={isLightTheme ? '#FF7E7E' : '#fb8500'}
+            strokeOpacity="0.7"
+            strokeWidth="3"
+          />
+          <ellipse
+            cx="400"
+            cy="232"
+            rx="386"
+            ry="209"
+            fill={isLightTheme ? '#FFEDB9' : '#241928'}
+            stroke={isLightTheme ? '#FFA259' : '#523b57'}
+            strokeWidth="1.5"
+          />
           <ellipse
             cx="400"
             cy="232"
             rx="344"
             ry="186"
-            fill={isLightTheme ? '#4f3854' : '#1e293b'}
-            stroke={isExcited ? '#ffb703' : '#fb8500'}
+            fill={isLightTheme ? '#FFA259' : '#3b2a3f'}
+            stroke={isLightTheme ? '#FF7E7E' : isSix ? '#ffb703' : '#fb8500'}
             strokeWidth={isExcited ? '4.5' : '2.5'}
           />
-          <ellipse cx="400" cy="232" rx="338" ry="182" fill={isLightTheme ? '#2f2033' : '#0b1220'} stroke={isLightTheme ? '#5b4461' : '#334155'} strokeWidth="1" />
+          <ellipse
+            cx="400"
+            cy="232"
+            rx="338"
+            ry="182"
+            fill={isLightTheme ? '#475569' : '#1a121d'}
+            stroke={isLightTheme ? '#94a3b8' : '#523b57'}
+            strokeWidth="1"
+          />
 
+          {/* Cheering Crowd Gallery */}
           <g className={isExcited ? 'gcetts-crowd-cheer' : ''}>
             {spectators.map((fan) => (
               <g key={fan.id}>
@@ -1110,7 +1155,7 @@ const CricketStadium = ({
                     x2={fan.x + 3.5}
                     y2={fan.y - (isExcited ? 9 : 6)}
                     stroke={isExcited ? '#ffb703' : '#fb8500'}
-                    strokeWidth="1.4"
+                    strokeWidth="1.3"
                   />
                 )}
               </g>
@@ -1122,26 +1167,67 @@ const CricketStadium = ({
               {[
                 [140, 125], [660, 130], [115, 290], [685, 295], [275, 76], [530, 80], [320, 392], [510, 388]
               ].map(([fx, fy], idx) => (
-                <circle key={idx} cx={fx} cy={fy} r="5.5" fill="#ffb703" opacity="0.9" />
+                <circle key={idx} cx={fx} cy={fy} r="5.5" fill={isLightTheme ? '#FFEDB9' : '#ffb703'} opacity="0.95" />
               ))}
             </g>
           )}
 
-          {/* PAVILION */}
+          {/* Pavilion / Press Box */}
           <g>
-            <rect x="318" y="14" width="164" height="44" rx="8" fill="#0f172a" stroke="#fb8500" strokeWidth="2" />
-            <rect x="328" y="24" width="144" height="16" rx="3" fill="#1e293b" stroke="#ffb703" strokeWidth="1" />
-            <text x="400" y="35" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#f8fafc" letterSpacing="1.2">
+            <rect
+              x="318"
+              y="14"
+              width="164"
+              height="44"
+              rx="8"
+              fill={isLightTheme ? '#FFEDB9' : '#1a121d'}
+              stroke={isLightTheme ? '#FFA259' : '#fb8500'}
+              strokeWidth="2"
+            />
+            <rect
+              x="328"
+              y="24"
+              width="144"
+              height="16"
+              rx="3"
+              fill={isLightTheme ? '#FFCB56' : '#3b2a3f'}
+              stroke={isLightTheme ? '#FFA259' : '#ffb703'}
+              strokeWidth="1"
+            />
+            <text
+              x="400"
+              y="35"
+              textAnchor="middle"
+              fontSize="8.5"
+              fontWeight="900"
+              fill={isLightTheme ? '#241610' : '#f8fafc'}
+              letterSpacing="1.2"
+            >
               GCETTS PAVILION
             </text>
-            <rect x="358" y="44" width="84" height="10" rx="2" fill="#fb8500" />
-            <text x="400" y="51.5" textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#020617">
+            <rect x="358" y="44" width="84" height="10" rx="2" fill={isLightTheme ? '#FF7E7E' : '#fb8500'} />
+            <text
+              x="400"
+              y="51.5"
+              textAnchor="middle"
+              fontSize="6.5"
+              fontWeight="900"
+              fill={isLightTheme ? '#241610' : '#1a121d'}
+            >
               OFFICIAL PRESS BOX
             </text>
           </g>
 
-          {/* BOUNDARY LED RING */}
-          <ellipse cx="400" cy="232" rx="284" ry="152" fill="#0f291e" stroke="#475569" strokeWidth="2.5" />
+          {/* Outfield Turf */}
+          <ellipse
+            cx="400"
+            cy="232"
+            rx="284"
+            ry="152"
+            fill={isLightTheme ? '#166534' : '#0f291e'}
+            stroke={isLightTheme ? '#86efac' : '#523b57'}
+            strokeWidth="2.5"
+          />
           <ellipse
             cx="400"
             cy="232"
@@ -1153,25 +1239,30 @@ const CricketStadium = ({
             strokeDasharray="24 8"
           />
 
-          <ellipse cx="400" cy="232" rx="264" ry="140" fill="url(#turfGlow)" />
+          <ellipse
+            cx="400"
+            cy="232"
+            rx="264"
+            ry="140"
+            fill={isLightTheme ? 'url(#turfMorningGlow)' : 'url(#turfGlow)'}
+          />
 
-          {/* MORNING SUNLIGHT RAYS FALLING ON THE GROUND IN LIGHT MODE */}
-          {isLightTheme && (
-            <g clipPath="url(#groundClip)" className="pointer-events-none">
-              <ellipse cx="400" cy="232" rx="264" ry="140" fill="url(#morningSunlightBeam)" />
-              <polygon points="100,60 280,60 460,390 230,390" fill="#fef9c3" opacity="0.22" />
-              <polygon points="320,60 470,60 640,390 490,390" fill="#fde68a" opacity="0.16" />
-            </g>
-          )}
-
-          <g clipPath="url(#groundClip)" opacity="0.16">
+          <g clipPath="url(#groundClip)" opacity={isLightTheme ? '0.24' : '0.16'}>
             {Array.from({ length: 14 }).map((_, idx) => (
               <rect key={idx} x={120 + idx * 42} y="80" width="21" height="310" fill="#bbf7d0" />
             ))}
           </g>
 
-          <ellipse cx="400" cy="232" rx="252" ry="132" fill="none" stroke="#f8fafc" strokeWidth="2.8" />
+          {/* Diagonal Morning Sunlight Shafts Falling Across the Ground in Light Mode */}
+          {isLightTheme && (
+            <g clipPath="url(#groundClip)" className="pointer-events-none">
+              <polygon points="80,60 360,60 640,380 280,380" fill="url(#morningSunlightBeam)" />
+              <polygon points="410,60 560,60 760,340 580,340" fill="url(#morningSunlightBeam)" opacity="0.7" />
+            </g>
+          )}
 
+          {/* Boundary Rope & 30-Yard Circle */}
+          <ellipse cx="400" cy="232" rx="252" ry="132" fill="none" stroke="#f8fafc" strokeWidth="2.8" />
           <path
             d="M 300 202 A 100 54 0 0 1 500 202 L 500 262 A 100 54 0 0 1 300 262 Z"
             fill="none"
@@ -1181,21 +1272,23 @@ const CricketStadium = ({
             opacity="0.9"
           />
 
+          {/* Sightscreens */}
           <rect x="378" y="88" width="44" height="8" rx="2" fill="#f8fafc" stroke="#475569" strokeWidth="1" />
           <rect x="378" y="368" width="44" height="8" rx="2" fill="#f8fafc" stroke="#475569" strokeWidth="1" />
 
-          <rect x="372" y="182" width="12" height="100" rx="2" fill="#86efac" opacity="0.22" />
-          <rect x="416" y="182" width="12" height="100" rx="2" fill="#86efac" opacity="0.22" />
+          {/* Pitch Strip & Crease Lines */}
+          <rect x="372" y="182" width="12" height="100" rx="2" fill="#86efac" opacity="0.24" />
+          <rect x="416" y="182" width="12" height="100" rx="2" fill="#86efac" opacity="0.24" />
           <rect x="387" y="182" width="26" height="100" rx="3" fill="url(#pitchClay)" stroke="#a16207" strokeWidth="1" />
 
           <line x1="383" y1="196" x2="417" y2="196" stroke="#ffffff" strokeWidth="1.5" />
           <line x1="383" y1="268" x2="417" y2="268" stroke="#ffffff" strokeWidth="1.5" />
 
-          {/* STUMPS */}
+          {/* Stumps & Flying Bails */}
           <g>
-            <line x1="396" y1="186" x2="396" y2="195" stroke="#ffb703" strokeWidth="1.8" />
-            <line x1="400" y1="186" x2="400" y2="195" stroke="#ffb703" strokeWidth="1.8" />
-            <line x1="404" y1="186" x2="404" y2="195" stroke="#ffb703" strokeWidth="1.8" />
+            <line x1="396" y1="186" x2="396" y2="195" stroke="#fef08a" strokeWidth="1.8" />
+            <line x1="400" y1="186" x2="400" y2="195" stroke="#fef08a" strokeWidth="1.8" />
+            <line x1="404" y1="186" x2="404" y2="195" stroke="#fef08a" strokeWidth="1.8" />
             <line
               x1="395"
               y1="186"
@@ -1208,76 +1301,78 @@ const CricketStadium = ({
           </g>
 
           <g>
-            <line x1="396" y1="270" x2="396" y2="279" stroke="#ffb703" strokeWidth="1.8" />
-            <line x1="400" y1="270" x2="400" y2="279" stroke="#ffb703" strokeWidth="1.8" />
-            <line x1="404" y1="270" x2="404" y2="279" stroke="#ffb703" strokeWidth="1.8" />
+            <line x1="396" y1="270" x2="396" y2="279" stroke="#fef08a" strokeWidth="1.8" />
+            <line x1="400" y1="270" x2="400" y2="279" stroke="#fef08a" strokeWidth="1.8" />
+            <line x1="404" y1="270" x2="404" y2="279" stroke="#fef08a" strokeWidth="1.8" />
           </g>
 
+          {/* Fielders */}
           {fielders.map((f, idx) => (
             <g key={idx} transform={`translate(${f.x}, ${f.y})`}>
-              <ellipse cx="0" cy="7" rx="5" ry="2.2" fill="#052e16" opacity="0.55" />
+              <ellipse cx="0" cy="7" rx="5" ry="2.2" fill="#052e16" opacity="0.5" />
               <circle cx="0" cy="-4" r="3.2" fill="#fde68a" />
-              <rect x="-3.5" y="-1" width="7" height="7" rx="2" fill="#ffb703" stroke="#020617" strokeWidth="0.7" />
+              <rect x="-3.5" y="-1" width="7" height="7" rx="2" fill={bowlingPlateColor} stroke="#ffffff" strokeWidth="0.6" />
             </g>
           ))}
 
-          {/* WICKETKEEPER */}
+          {/* Wicketkeeper & Umpire */}
           <g transform="translate(400, 171)">
-            <ellipse cx="0" cy="8" rx="6" ry="2.5" fill="#052e16" opacity="0.55" />
-            <circle cx="0" cy="-4" r="4" fill="#fde68a" stroke="#ffb703" strokeWidth="1.2" />
-            <rect x="-4.5" y="0" width="9" height="8" rx="2.5" fill="#ffb703" stroke="#020617" strokeWidth="0.8" />
+            <ellipse cx="0" cy="8" rx="6" ry="2.5" fill="#052e16" opacity="0.5" />
+            <circle cx="0" cy="-4" r="4" fill="#fde68a" stroke={bowlingPlateColor} strokeWidth="1.2" />
+            <rect x="-4.5" y="0" width="9" height="8" rx="2.5" fill={bowlingPlateColor} stroke="#ffffff" strokeWidth="0.8" />
           </g>
 
-          {/* UMPIRE */}
           <g transform="translate(400, 294)">
-            <ellipse cx="0" cy="9" rx="6" ry="2.5" fill="#052e16" opacity="0.55" />
-            <circle cx="0" cy="-5" r="4" fill="#f8fafc" stroke="#0f172a" strokeWidth="1" />
-            <rect x="-4.5" y="-1" width="9" height="9" rx="2" fill="#e2e8f0" stroke="#0f172a" strokeWidth="0.8" />
+            <ellipse cx="0" cy="9" rx="6" ry="2.5" fill="#052e16" opacity="0.5" />
+            <circle cx="0" cy="-5" r="4" fill="#f8fafc" stroke="#1a121d" strokeWidth="1" />
+            <rect x="-4.5" y="-1" width="9" height="9" rx="2" fill="#e2e8f0" stroke="#1a121d" strokeWidth="0.8" />
           </g>
 
-          {/* STRIKER */}
+          {/* Striker */}
           <g>
-            <ellipse cx="400" cy="214" rx="8" ry="3" fill="#451a03" opacity="0.4" />
+            <ellipse cx="400" cy="214" rx="8" ry="3" fill="#451a03" opacity="0.35" />
             <rect x="395" y="206" width="4" height="8" rx="1.5" fill="#f8fafc" />
             <rect x="401" y="206" width="4" height="8" rx="1.5" fill="#f8fafc" />
-            <rect x="394" y="196" width="12" height="11" rx="3" fill="#fb8500" stroke="#ffffff" strokeWidth="1" />
-            <circle cx="400" cy="191" r="4.8" fill="#fb8500" stroke="#ffffff" strokeWidth="1" />
+            <rect x="394" y="196" width="12" height="11" rx="3" fill={battingPlateColor} stroke="#ffffff" strokeWidth="1" />
+            <circle cx="400" cy="191" r="4.8" fill={battingPlateColor} stroke="#ffffff" strokeWidth="1" />
             <rect x="397" y="190" width="6" height="2.4" rx="1" fill="#e2e8f0" />
-            <g className={isFour || isSix || isRuns ? 'gcetts-bat-swing' : ''}>
-              <line x1="406" y1="201" x2="416" y2="213" stroke="#ffb703" strokeWidth="3.4" strokeLinecap="round" />
-              <line x1="405" y1="199" x2="408" y2="203" stroke="#0f172a" strokeWidth="1.8" />
+            <g className={isFour || isSix ? 'gcetts-bat-swing' : ''}>
+              <line x1="406" y1="201" x2="416" y2="213" stroke="#d97706" strokeWidth="3.2" strokeLinecap="round" />
+              <line x1="405" y1="199" x2="408" y2="203" stroke="#1a121d" strokeWidth="1.8" />
             </g>
           </g>
 
-          {/* NON-STRIKER */}
+          {/* Non-Striker */}
           <g transform="translate(382, 260)">
-            <ellipse cx="0" cy="10" rx="7" ry="2.8" fill="#451a03" opacity="0.35" />
+            <ellipse cx="0" cy="10" rx="7" ry="2.8" fill="#451a03" opacity="0.3" />
             <rect x="-4.5" y="2" width="3.8" height="7.5" rx="1.2" fill="#f8fafc" />
             <rect x="0.7" y="2" width="3.8" height="7.5" rx="1.2" fill="#f8fafc" />
-            <rect x="-5.5" y="-7" width="11" height="10" rx="2.5" fill="#fb8500" stroke="#ffffff" strokeWidth="0.9" />
-            <circle cx="0" cy="-12" r="4.3" fill="#fb8500" stroke="#ffffff" strokeWidth="0.9" />
-            <line x1="5" y1="-2" x2="9" y2="9" stroke="#ffb703" strokeWidth="2.5" strokeLinecap="round" />
+            <rect x="-5.5" y="-7" width="11" height="10" rx="2.5" fill={battingPlateColor} stroke="#ffffff" strokeWidth="0.9" />
+            <circle cx="0" cy="-12" r="4.3" fill={battingPlateColor} stroke="#ffffff" strokeWidth="0.9" />
+            <line x1="5" y1="-2" x2="9" y2="9" stroke="#d97706" strokeWidth="2.5" strokeLinecap="round" />
           </g>
 
-          {/* BOWLER */}
+          {/* Bowler */}
           <g>
-            <ellipse cx="416" cy="272" rx="7.5" ry="2.8" fill="#451a03" opacity="0.35" />
+            <ellipse cx="416" cy="272" rx="7.5" ry="2.8" fill="#451a03" opacity="0.3" />
             <rect x="411.5" y="264" width="3.8" height="8" rx="1.2" fill="#f8fafc" />
             <rect x="416.7" y="264" width="3.8" height="8" rx="1.2" fill="#f8fafc" />
-            <rect x="410.5" y="254" width="11" height="10.5" rx="2.5" fill="#ffb703" stroke="#020617" strokeWidth="0.9" />
-            <circle cx="416" cy="249" r="4.3" fill="#fde68a" stroke="#0f172a" strokeWidth="0.8" />
+            <rect x="410.5" y="254" width="11" height="10.5" rx="2.5" fill={bowlingPlateColor} stroke="#ffffff" strokeWidth="0.9" />
+            <circle cx="416" cy="249" r="4.3" fill="#fde68a" stroke="#1a121d" strokeWidth="0.8" />
             <g className="gcetts-bowl-arm">
-              <line x1="416" y1="256" x2="424" y2="245" stroke="#ffb703" strokeWidth="2.6" strokeLinecap="round" />
+              <line x1="416" y1="256" x2="424" y2="245" stroke={bowlingPlateColor} strokeWidth="2.6" strokeLinecap="round" />
               <circle cx="425" cy="244" r="2.2" fill="#fb8500" />
             </g>
           </g>
 
+          {/* Ball Trajectory on 4 or 6 */}
           {(isFour || isSix) && (
             <g className={isSix ? 'gcetts-ball-six' : 'gcetts-ball-four'}>
-              <circle cx="410" cy="208" r="4.8" fill="#ffb703" stroke="#020617" strokeWidth="1.2" />
+              <circle cx="410" cy="208" r="4.8" fill="#ffb703" stroke="#ffffff" strokeWidth="1.2" />
             </g>
           )}
 
+          {/* Floodlight Towers: Glowing in Dark Mode, Turned Off in Morning Light Mode */}
           {[
             { x: 64, y: 58 }, { x: 736, y: 58 }, { x: 64, y: 392 }, { x: 736, y: 392 }
           ].map((tower, idx) => (
@@ -1289,128 +1384,142 @@ const CricketStadium = ({
                 width="28"
                 height="16"
                 rx="4"
-                fill={isLightTheme ? '#cbd5e1' : '#1e293b'}
-                stroke={isLightTheme ? '#3b2a3f' : '#ffb703'}
+                fill={isLightTheme ? '#cbd5e1' : '#3b2a3f'}
+                stroke={isLightTheme ? '#64748b' : '#ffb703'}
                 strokeWidth="1.5"
               />
-              <circle cx={tower.x - 7} cy={tower.y - 2} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
-              <circle cx={tower.x} cy={tower.y - 2} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
-              <circle cx={tower.x + 7} cy={tower.y - 2} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
-              <circle cx={tower.x - 7} cy={tower.y + 3.5} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
-              <circle cx={tower.x} cy={tower.y + 3.5} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
-              <circle cx={tower.x + 7} cy={tower.y + 3.5} r="2.3" fill={isLightTheme ? '#64748b' : '#ffb703'} />
+              {[-7, 0, 7].map((dx) =>
+                [-2, 3.5].map((dy) => (
+                  <circle
+                    key={`${dx}-${dy}`}
+                    cx={tower.x + dx}
+                    cy={tower.y + dy}
+                    r="2.3"
+                    fill={isLightTheme ? '#64748b' : '#ffb703'}
+                  />
+                ))
+              )}
             </g>
           ))}
 
-          {/* ENLARGED, EASY-TO-READ ON-FIELD LIVE NAMEPLATES */}
+          {/* Enlarged Readable On-Field Player Nameplates */}
           <g>
-            {/* STRIKER CARD */}
-            <rect x="432" y="166" width="246" height="42" rx="9" fill="#020617" fillOpacity="0.94" stroke="#fb8500" strokeWidth="2" />
-            <text x="444" y="182" fontSize="9.5" fontWeight="900" fill="#ffb703">
-              STRIKER ★ • {strikerStats?.runs ?? 0}R ({strikerStats?.balls ?? 0}B)
+            {/* Striker Plate */}
+            <rect
+              x="432"
+              y="168"
+              width="218"
+              height="36"
+              rx="8"
+              fill={isLightTheme ? '#FFEDB9' : '#1a121d'}
+              fillOpacity="0.96"
+              stroke={isLightTheme ? '#FFA259' : '#fb8500'}
+              strokeWidth="1.8"
+            />
+            <text x="443" y="181" fontSize="8.2" fontWeight="900" fill={isLightTheme ? '#9a3412' : '#ffb703'}>
+              STRIKER ★
             </text>
-            <text x="444" y="200" fontSize="13.5" fontWeight="900" fill="#ffffff">
+            <text
+              x="443"
+              y="196"
+              fontSize={isFullScreen ? '13.5' : '11.5'}
+              fontWeight="900"
+              fill={isLightTheme ? '#241610' : '#ffffff'}
+            >
               {(striker || 'Select Striker').slice(0, 22)}
             </text>
 
-            {/* NON-STRIKER CARD */}
-            <rect x="118" y="242" width="246" height="42" rx="9" fill="#020617" fillOpacity="0.94" stroke="#ffb703" strokeWidth="1.8" />
-            <text x="130" y="258" fontSize="9.5" fontWeight="900" fill="#ffb703">
-              NON-STRIKER • {nonStrikerStats?.runs ?? 0}R ({nonStrikerStats?.balls ?? 0}B)
+            {/* Non-Striker Plate */}
+            <rect
+              x="148"
+              y="246"
+              width="218"
+              height="36"
+              rx="8"
+              fill={isLightTheme ? '#FFEDB9' : '#1a121d'}
+              fillOpacity="0.96"
+              stroke={isLightTheme ? '#FFCB56' : '#ffb703'}
+              strokeWidth="1.6"
+            />
+            <text x="159" y="259" fontSize="8.2" fontWeight="900" fill={isLightTheme ? '#7c2d12' : '#ffb703'}>
+              NON-STRIKER
             </text>
-            <text x="130" y="276" fontSize="13.5" fontWeight="900" fill="#f8fafc">
+            <text
+              x="159"
+              y="274"
+              fontSize={isFullScreen ? '13.5' : '11.5'}
+              fontWeight="900"
+              fill={isLightTheme ? '#241610' : '#f1f5f9'}
+            >
               {(nonStriker || 'Select Non-Striker').slice(0, 22)}
             </text>
 
-            {/* BOWLER CARD */}
-            <rect x="438" y="242" width="246" height="42" rx="9" fill="#020617" fillOpacity="0.94" stroke="#fb8500" strokeWidth="2" />
-            <text x="450" y="258" fontSize="9.5" fontWeight="900" fill="#ffb703">
-              BOWLER • {bowlerStats?.wickets ?? 0}W-{bowlerStats?.runs ?? 0}R ({formatOvers(bowlerStats?.balls ?? 0)} OV)
+            {/* Bowler Plate */}
+            <rect
+              x="436"
+              y="251"
+              width="218"
+              height="36"
+              rx="8"
+              fill={isLightTheme ? '#FFEDB9' : '#1a121d'}
+              fillOpacity="0.96"
+              stroke={isLightTheme ? '#FF7E7E' : '#ffb703'}
+              strokeWidth="1.8"
+            />
+            <text x="447" y="264" fontSize="8.2" fontWeight="900" fill={isLightTheme ? '#9f1239' : '#fb8500'}>
+              BOWLING
             </text>
-            <text x="450" y="276" fontSize="13.5" fontWeight="900" fill="#ffffff">
+            <text
+              x="447"
+              y="279"
+              fontSize={isFullScreen ? '13.5' : '11.5'}
+              fontWeight="900"
+              fill={isLightTheme ? '#241610' : '#ffffff'}
+            >
               {(bowler || 'Select Bowler').slice(0, 22)}
             </text>
           </g>
         </svg>
 
-        {/* FULL-SCREEN TOP-RIGHT FLOATING EXIT BUTTON (MOBILE SAFE-AREA AWARE) */}
-        {isFullScreen && (
-          <button
-            type="button"
-            onClick={toggleFullScreen}
-            style={{
-              top: 'calc(0.75rem + env(safe-area-inset-top, 0px))',
-              right: 'calc(0.75rem + env(safe-area-inset-right, 0px))'
-            }}
-            className="fixed z-30 inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#ffb703]/70 bg-slate-950/90 px-3.5 py-2 text-[11px] font-black uppercase text-[#ffb703] shadow-2xl backdrop-blur-md transition active:scale-95 hover:bg-[#fb8500] hover:text-slate-950 sm:px-4"
-          >
-            <MinimizeIcon className="h-3.5 w-3.5" />
-            <span>Exit Full Screen</span>
-          </button>
-        )}
-
-        {/* MODERN GLASSMORPHIC DELIVERY POP-UP NOTIFICATION (STRICT #FB8500 & #FFB703) */}
-        {activePopup && popupUi && (
-          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
-            <div
-              className={`gcetts-pop-banner relative w-full max-w-[290px] overflow-hidden rounded-3xl border bg-slate-950/90 backdrop-blur-xl sm:max-w-md ${popupUi.ring}`}
-            >
-              <div className={`h-1.5 w-full bg-gradient-to-r ${popupUi.topBar}`} />
-              <div className="px-5 py-4 text-center sm:px-8 sm:py-6">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] sm:text-[10px] ${popupUi.pill}`}
-                >
-                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-current" />
-                  {popupUi.badge}
-                </span>
-                <div
-                  className={`mt-2 text-2xl font-black tracking-tight drop-shadow-sm sm:text-5xl ${popupUi.headlineColor}`}
-                >
-                  {popupUi.headline}
-                </div>
-                {activePopup.subtitle && (
-                  <div className="mt-1 text-[11px] font-semibold text-slate-200 sm:text-sm">
-                    {activePopup.subtitle}
-                  </div>
-                )}
-              </div>
-              <div className="h-1 w-full bg-slate-800/80">
-                <div className={`gcetts-pop-progress h-full bg-gradient-to-r ${popupUi.topBar}`} />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* FULL-SCREEN BOTTOM-RIGHT COMPACT SCORE, WICKETS & BOWLERS CORNER BUG */}
-        {isFullScreen && (
-          <div
-            style={{
-              bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
-              right: 'calc(0.75rem + env(safe-area-inset-right, 0px))'
-            }}
-            className="pointer-events-none fixed z-20 rounded-2xl border border-[#fb8500]/70 bg-slate-950/90 px-3.5 py-2.5 text-right shadow-2xl backdrop-blur-xl sm:px-5 sm:py-3.5"
-          >
-            <div className="text-[10px] font-black uppercase tracking-wider text-[#ffb703] sm:text-[11px]">
-              {battingTeamName}
-            </div>
-            <div className="mt-0.5 font-mono text-xl font-black leading-none text-white sm:text-4xl">
-              {scoreSummary}
-            </div>
-            <div className="mt-1 text-[11px] font-bold text-slate-200 sm:text-xs">
-              {oversSummary}
-            </div>
-            <div className="mt-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#fb8500] sm:text-[11px]">
-              Bowlers Used: {bowlerStats?.bowlersCount ?? 0}
-            </div>
-          </div>
-        )}
+        {renderPopupOverlay()}
       </div>
+
+      {/* FULL-SCREEN BOTTOM-RIGHT CORNER SCORE, WICKETS & BOWLERS BUG */}
+      {isFullScreen && (
+        <div
+          style={{
+            bottom: 'max(0.75rem, env(safe-area-inset-bottom, 0.75rem))',
+            right: 'max(0.75rem, env(safe-area-inset-right, 0.75rem))'
+          }}
+          className={`fixed z-30 rounded-2xl border px-3.5 py-2.5 shadow-2xl backdrop-blur-md sm:px-4 sm:py-3 ${
+            isLightTheme
+              ? 'border-[#FFA259] bg-[#FFEDB9]/95 text-[#241610]'
+              : 'border-[#fb8500]/45 bg-[#1a121d]/90 text-white'
+          }`}
+        >
+          <div className="flex items-baseline gap-2">
+            <span className="text-xl font-black tracking-tight sm:text-2xl">
+              {scoreRuns}/{scoreWickets}
+            </span>
+            <span className={`text-xs font-extrabold ${isLightTheme ? 'text-[#9a3412]' : 'text-[#ffb703]'}`}>
+              ({scoreOvers}/{oversLimit} ov)
+            </span>
+          </div>
+          <div
+            className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${
+              isLightTheme ? 'text-[#7c2d12]' : 'text-slate-300'
+            }`}
+          >
+            Bowlers Used: <span className={isLightTheme ? 'text-[#9f1239]' : 'text-[#fb8500]'}>{bowlersUsedCount}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 // ============================================================================
-// CREX-INSPIRED ANIMATED PLAYER PROFILE MODAL (RUNS, 4S, 6S PER MATCH)
+// CREX-INSPIRED ANIMATED PLAYER PROFILE MODAL (INCLUDES WICKETS & SUBTLE POP)
 // ============================================================================
 const PlayerProfileModal = ({
   playerName,
@@ -1421,11 +1530,13 @@ const PlayerProfileModal = ({
   officialAwards,
   isAdminUnlocked,
   onToggleOfficialAward,
-  onClose
+  onClose,
+  isLightTheme = false
 }) => {
   const [animMode, setAnimMode] = useState('bat');
   const [swingBurst, setSwingBurst] = useState(false);
-  const [statPulse, setStatPulse] = useState(null); // 'bat' | 'bowl' | null
+  const [statReaction, setStatReaction] = useState(null);
+  const reactionTimerRef = useRef(null);
 
   const jerseyColor = team?.color || '#fb8500';
 
@@ -1434,85 +1545,136 @@ const PlayerProfileModal = ({
     if (stats.runs >= 50) badges.push({ label: 'Half-Century Hero', icon: '🔥' });
     else if (stats.runs >= 30) badges.push({ label: '30+ Impact Knock', icon: '⚡' });
     if (stats.sixes >= 3) badges.push({ label: 'Six Machine', icon: '💥' });
-    if (stats.fours >= 4) badges.push({ label: 'Boundary Master', icon: '🏏' });
+    if (stats.fours >= 3) badges.push({ label: 'Boundary Master', icon: '🏏' });
     if (stats.wickets >= 3) badges.push({ label: '3-Wicket Wrecker', icon: '🎯' });
     else if (stats.wickets >= 1) badges.push({ label: 'Wicket Taker', icon: '⭐' });
     return badges;
   }, [stats]);
 
-  const triggerInteractiveAction = (modeOverride) => {
-    const targetMode = modeOverride || animMode;
-    setSwingBurst(true);
-    setStatPulse(targetMode);
-    setTimeout(() => setSwingBurst(false), 650);
-    setTimeout(() => setStatPulse(null), 950);
+  const triggerStatReaction = (mode) => {
+    if (reactionTimerRef.current) {
+      clearTimeout(reactionTimerRef.current);
+    }
+    if (mode === 'bat') {
+      setStatReaction({
+        id: Date.now(),
+        key: 'bat',
+        label: `🏏 ${stats.runs} Runs`,
+        sub: `${stats.fours}×4s • ${stats.sixes}×6s`
+      });
+    } else if (mode === 'bowl' && stats.wickets > 0) {
+      setStatReaction({
+        id: Date.now(),
+        key: 'bowl',
+        label: `🎯 ${stats.wickets} Wkt${stats.wickets > 1 ? 's' : ''}`,
+        sub: `Best ${stats.bestBowling}`
+      });
+    } else {
+      setStatReaction(null);
+      return;
+    }
+
+    reactionTimerRef.current = setTimeout(() => {
+      setStatReaction(null);
+    }, 1900);
   };
 
-  const handleSelectMode = (modeId) => {
-    setAnimMode(modeId);
-    triggerInteractiveAction(modeId);
+  useEffect(() => {
+    return () => {
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+    };
+  }, []);
+
+  const handleSelectMode = (mode) => {
+    setAnimMode(mode);
+    setSwingBurst(true);
+    setTimeout(() => setSwingBurst(false), 550);
+    triggerStatReaction(mode);
+  };
+
+  const triggerInteractiveAction = () => {
+    setSwingBurst(true);
+    setTimeout(() => setSwingBurst(false), 550);
+    triggerStatReaction(animMode);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 pb-16 backdrop-blur-sm sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 pb-16 backdrop-blur-sm sm:p-5"
       onClick={onClose}
     >
       <div
-        className="max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[#fb8500]/40 bg-slate-900 shadow-2xl"
+        className={`max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-3xl border shadow-2xl ${
+          isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9] text-[#241610]' : 'border-[#fb8500]/40 bg-[#1a121d] text-slate-100'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="relative overflow-hidden border-b border-slate-800 p-4 sm:p-5"
+          className={`relative overflow-hidden border-b p-4 sm:p-5 ${
+            isLightTheme ? 'border-[#FFA259]' : 'border-[#fb8500]/25'
+          }`}
           style={{
-            background: `radial-gradient(circle at 20% 20%, ${jerseyColor}33, #0f172a 68%)`
+            background: isLightTheme
+              ? 'linear-gradient(135deg, #FFEDB9 0%, #FFCB56 55%, #FFA259 100%)'
+              : 'radial-gradient(circle at 20% 20%, rgba(251,133,0,0.22), #1a121d 68%)'
           }}
         >
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-3 top-3 rounded-xl border border-slate-700 bg-slate-900/90 p-2 text-slate-300 hover:bg-slate-800 hover:text-white"
+            className={`absolute right-3 top-3 rounded-xl border p-2 transition ${
+              isLightTheme
+                ? 'border-[#FFA259] bg-[#FFEDB9] text-[#241610] hover:bg-[#FF7E7E]'
+                : 'border-[#fb8500]/30 bg-[#241928] text-slate-300 hover:bg-[#3b2a3f] hover:text-white'
+            }`}
             aria-label="Close Player Profile"
           >
             <XIcon className="h-4 w-4" />
           </button>
 
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-stretch sm:gap-5">
+            {/* Animated Character Frame */}
             <div className="flex flex-col items-center">
               <button
                 type="button"
-                onClick={() => triggerInteractiveAction()}
-                title="Tap character to trigger action"
-                className="relative flex h-40 w-40 items-center justify-center overflow-hidden rounded-2xl border border-[#ffb703]/40 bg-slate-950/85 shadow-inner sm:h-44 sm:w-44"
+                onClick={triggerInteractiveAction}
+                title="Tap character to animate"
+                className={`relative flex h-40 w-40 items-center justify-center overflow-hidden rounded-2xl border shadow-inner sm:h-44 sm:w-44 ${
+                  isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]/90' : 'border-[#fb8500]/35 bg-[#241928]'
+                }`}
               >
-                {/* SUBTLE CORNER STAT POP-UP BADGE (DOES NOT COVER CHARACTER FACE) */}
-                {statPulse === 'bat' && (
-                  <span
-                    key={`bat-${stats.runs}`}
-                    className="crex-subtle-pop pointer-events-none absolute right-2 top-2 z-10 rounded-full border border-[#fb8500]/70 bg-slate-900/95 px-2.5 py-0.5 text-[10px] font-black text-[#ffb703] shadow-md"
+                {/* Subtle Non-Obstructive Floating Pill in Top-Right Corner (Away from Face) */}
+                {statReaction && (
+                  <div
+                    key={statReaction.id}
+                    className={`crex-subtle-pop pointer-events-none absolute right-2 top-2 z-10 rounded-xl border px-2 py-1 text-right shadow-md backdrop-blur-md ${
+                      isLightTheme
+                        ? 'border-[#FF7E7E] bg-[#FFEDB9]/95 text-[#241610]'
+                        : 'border-[#ffb703]/50 bg-[#1a121d]/95 text-[#ffb703]'
+                    }`}
                   >
-                    🏏 {stats.runs} Runs
-                  </span>
-                )}
-                {statPulse === 'bowl' && stats.wickets > 0 && (
-                  <span
-                    key={`bowl-${stats.wickets}`}
-                    className="crex-subtle-pop pointer-events-none absolute right-2 top-2 z-10 rounded-full border border-[#ffb703]/70 bg-slate-900/95 px-2.5 py-0.5 text-[10px] font-black text-[#fb8500] shadow-md"
-                  >
-                    🎯 {stats.wickets} Wkt{stats.wickets === 1 ? '' : 's'}
-                  </span>
+                    <div className="text-[11px] font-black leading-tight">{statReaction.label}</div>
+                    <div className={`text-[9px] font-bold ${isLightTheme ? 'text-[#7c2d12]' : 'text-slate-300'}`}>
+                      {statReaction.sub}
+                    </div>
+                  </div>
                 )}
 
                 <svg viewBox="0 0 200 200" className="h-36 w-36 sm:h-40 sm:w-40">
-                  <circle cx="100" cy="105" r="72" fill={jerseyColor} opacity="0.13" />
-                  <ellipse cx="100" cy="176" rx="44" ry="9" fill="#020617" opacity="0.7" />
+                  <circle cx="100" cy="105" r="72" fill={isLightTheme ? '#FFA259' : jerseyColor} opacity="0.2" />
+                  <ellipse cx="100" cy="176" rx="44" ry="9" fill="#020617" opacity="0.3" />
                   <g className={animMode === 'celebrate' || swingBurst ? 'crex-celebrate-anim' : 'crex-float'}>
                     <rect x="81" y="136" width="14" height="36" rx="5" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
                     <rect x="105" y="136" width="14" height="36" rx="5" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
-                    <rect x="78" y="166" width="18" height="8" rx="4" fill={jerseyColor} />
-                    <rect x="104" y="166" width="18" height="8" rx="4" fill={jerseyColor} />
-                    <path d="M74 88 Q100 80 126 88 L122 140 L78 140 Z" fill={jerseyColor} stroke="#ffffff" strokeWidth="2" />
-                    <text x="100" y="121" textAnchor="middle" fontSize="22" fontWeight="900" fill="#ffffff" opacity="0.95">
+                    <rect x="78" y="166" width="18" height="8" rx="4" fill={isLightTheme ? '#FF7E7E' : jerseyColor} />
+                    <rect x="104" y="166" width="18" height="8" rx="4" fill={isLightTheme ? '#FF7E7E' : jerseyColor} />
+                    <path
+                      d="M74 88 Q100 80 126 88 L122 140 L78 140 Z"
+                      fill={isLightTheme ? '#FFA259' : jerseyColor}
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                    />
+                    <text x="100" y="121" textAnchor="middle" fontSize="22" fontWeight="900" fill={isLightTheme ? '#241610' : '#ffffff'}>
                       {jerseyNumber || '7'}
                     </text>
                     <line
@@ -1520,12 +1682,17 @@ const PlayerProfileModal = ({
                       y1="96"
                       x2={animMode === 'celebrate' ? '52' : '64'}
                       y2={animMode === 'celebrate' ? '64' : '122'}
-                      stroke={jerseyColor}
+                      stroke={isLightTheme ? '#FFA259' : jerseyColor}
                       strokeWidth="10"
                       strokeLinecap="round"
                     />
                     <circle cx="100" cy="64" r="18" fill="#fde68a" stroke="#0f172a" strokeWidth="1.5" />
-                    <path d="M82 61 A18 18 0 0 1 118 61 Z" fill={jerseyColor} stroke="#ffffff" strokeWidth="1.5" />
+                    <path
+                      d="M82 61 A18 18 0 0 1 118 61 Z"
+                      fill={isLightTheme ? '#FF7E7E' : jerseyColor}
+                      stroke="#ffffff"
+                      strokeWidth="1.5"
+                    />
                     <rect x="88" y="61" width="24" height="5" rx="2.5" fill="#1e293b" />
                     <circle cx="94" cy="69" r="1.8" fill="#0f172a" />
                     <circle cx="106" cy="69" r="1.8" fill="#0f172a" />
@@ -1533,29 +1700,57 @@ const PlayerProfileModal = ({
 
                     {animMode === 'bat' && (
                       <g className="crex-bat-anim">
-                        <line x1="120" y1="98" x2="136" y2="118" stroke={jerseyColor} strokeWidth="10" strokeLinecap="round" />
-                        <line x1="134" y1="114" x2="152" y2="158" stroke="#ffb703" strokeWidth="11" strokeLinecap="round" />
+                        <line
+                          x1="120"
+                          y1="98"
+                          x2="136"
+                          y2="118"
+                          stroke={isLightTheme ? '#FFA259' : jerseyColor}
+                          strokeWidth="10"
+                          strokeLinecap="round"
+                        />
+                        <line x1="134" y1="114" x2="152" y2="158" stroke="#d97706" strokeWidth="11" strokeLinecap="round" />
                         <line x1="130" y1="106" x2="137" y2="120" stroke="#0f172a" strokeWidth="4.5" strokeLinecap="round" />
                       </g>
                     )}
 
                     {animMode === 'bowl' && (
                       <g className="crex-bowl-anim">
-                        <line x1="118" y1="100" x2="146" y2="70" stroke={jerseyColor} strokeWidth="10" strokeLinecap="round" />
-                        <circle cx="151" cy="65" r="7" fill="#fb8500" stroke="#ffffff" strokeWidth="1.5" />
+                        <line
+                          x1="118"
+                          y1="100"
+                          x2="146"
+                          y2="70"
+                          stroke={isLightTheme ? '#FFA259' : jerseyColor}
+                          strokeWidth="10"
+                          strokeLinecap="round"
+                        />
+                        <circle cx="151" cy="65" r="7" fill="#FF7E7E" stroke="#ffffff" strokeWidth="1.5" />
                       </g>
                     )}
 
                     {animMode === 'celebrate' && (
                       <g>
-                        <line x1="122" y1="96" x2="148" y2="62" stroke={jerseyColor} strokeWidth="10" strokeLinecap="round" />
+                        <line
+                          x1="122"
+                          y1="96"
+                          x2="148"
+                          y2="62"
+                          stroke={isLightTheme ? '#FFA259' : jerseyColor}
+                          strokeWidth="10"
+                          strokeLinecap="round"
+                        />
                         <text x="148" y="55" textAnchor="middle" fontSize="24">🏆</text>
                         <text x="50" y="52" textAnchor="middle" fontSize="18">✨</text>
                       </g>
                     )}
                   </g>
                 </svg>
-                <span className="absolute bottom-2 rounded-full bg-slate-900/90 px-2.5 py-0.5 text-[9px] font-bold text-[#ffb703]">
+                <span
+                  className={`absolute bottom-2 rounded-full px-2.5 py-0.5 text-[9px] font-black ${
+                    isLightTheme ? 'bg-[#FFCB56] text-[#241610]' : 'bg-[#1a121d]/90 text-[#ffb703]'
+                  }`}
+                >
                   Tap to Animate
                 </span>
               </button>
@@ -1572,8 +1767,12 @@ const PlayerProfileModal = ({
                     onClick={() => handleSelectMode(mode.id)}
                     className={`rounded-lg px-3 py-1.5 text-[10px] font-black uppercase transition ${
                       animMode === mode.id
-                        ? 'bg-[#fb8500] text-slate-950'
-                        : 'border border-slate-700 bg-slate-800 text-slate-300 hover:text-white'
+                        ? isLightTheme
+                          ? 'bg-[#FF7E7E] text-[#241610] shadow'
+                          : 'bg-[#fb8500] text-slate-950'
+                        : isLightTheme
+                        ? 'border border-[#FFA259] bg-[#FFEDB9] text-[#241610] hover:bg-[#FFCB56]'
+                        : 'border border-[#fb8500]/30 bg-[#241928] text-slate-300 hover:text-white'
                     }`}
                   >
                     {mode.label}
@@ -1582,66 +1781,97 @@ const PlayerProfileModal = ({
               </div>
             </div>
 
+            {/* Player Summary Header + Career Stat Boxes (Includes Wickets Taken) */}
             <div className="flex flex-1 flex-col justify-between text-center sm:text-left">
               <div>
                 <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                   <span
-                    className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950"
-                    style={{ backgroundColor: jerseyColor }}
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                      isLightTheme ? 'bg-[#FF7E7E] text-[#241610]' : 'bg-[#fb8500] text-slate-950'
+                    }`}
                   >
                     {team?.name || 'GCETTS Squad'}
                   </span>
                   {stream && (
-                    <span className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-200">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${
+                        isLightTheme
+                          ? 'border-[#FFA259] bg-[#FFEDB9] text-[#241610]'
+                          : 'border-[#fb8500]/35 bg-[#241928] text-slate-200'
+                      }`}
+                    >
                       {stream} Dept
                     </span>
                   )}
-                  <span className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                      isLightTheme
+                        ? 'border-[#FFA259] bg-[#FFEDB9]/80 text-[#7c2d12]'
+                        : 'border-[#fb8500]/25 bg-[#1a121d] text-slate-300'
+                    }`}
+                  >
                     Jersey #{jerseyNumber || '-'}
                   </span>
                 </div>
 
-                <h2 className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl">
-                  {playerName}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  GCETTS Cricket Tournament • Live + Career Stats
+                <h2 className="mt-2 text-xl font-black tracking-tight sm:text-2xl">{playerName}</h2>
+                <p className={`mt-0.5 text-xs font-semibold ${isLightTheme ? 'text-[#7c2d12]' : 'text-slate-400'}`}>
+                  GCETTS Cricket Tournament • {stats.matchBreakdown.length} Match{stats.matchBreakdown.length === 1 ? '' : 'es'} Played
                 </p>
               </div>
 
-              {/* PRIMARY PLAYER STATS: RUNS, WICKETS, 4S, 6S & AWARDS */}
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
                 <div
-                  className={`rounded-xl border bg-slate-950/85 p-2.5 text-center transition-all duration-300 ${
-                    statPulse === 'bat'
-                      ? 'crex-subtle-pop border-[#ffb703] ring-2 ring-[#fb8500]/50'
-                      : 'border-[#fb8500]/40'
+                  className={`rounded-xl border p-2.5 text-center transition-transform duration-300 ${
+                    statReaction?.key === 'bat' ? 'scale-105 ring-2 ring-[#FF7E7E]' : ''
+                  } ${
+                    isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]' : 'border-[#fb8500]/30 bg-[#241928]'
                   }`}
                 >
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Total Runs</div>
-                  <div className="mt-0.5 text-lg font-black text-[#fb8500] sm:text-xl">{stats.runs}</div>
+                  <div className="text-[10px] font-bold uppercase opacity-75">Total Runs</div>
+                  <div className={`mt-0.5 text-lg font-black ${isLightTheme ? 'text-[#9a3412]' : 'text-[#fb8500]'}`}>
+                    {stats.runs}
+                  </div>
                 </div>
                 <div
-                  className={`rounded-xl border bg-slate-950/85 p-2.5 text-center transition-all duration-300 ${
-                    statPulse === 'bowl' && stats.wickets > 0
-                      ? 'crex-subtle-pop border-[#fb8500] ring-2 ring-[#ffb703]/50'
-                      : 'border-[#ffb703]/40'
+                  className={`rounded-xl border p-2.5 text-center ${
+                    isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]' : 'border-[#fb8500]/30 bg-[#241928]'
                   }`}
                 >
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Wickets Taken</div>
-                  <div className="mt-0.5 text-lg font-black text-[#ffb703] sm:text-xl">{stats.wickets}</div>
+                  <div className="text-[10px] font-bold uppercase opacity-75">Fours (4s)</div>
+                  <div className={`mt-0.5 text-lg font-black ${isLightTheme ? 'text-[#241610]' : 'text-[#ffb703]'}`}>
+                    {stats.fours}
+                  </div>
                 </div>
-                <div className="rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Total 4s</div>
-                  <div className="mt-0.5 text-lg font-black text-[#ffb703] sm:text-xl">{stats.fours}</div>
+                <div
+                  className={`rounded-xl border p-2.5 text-center ${
+                    isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]' : 'border-[#fb8500]/30 bg-[#241928]'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold uppercase opacity-75">Sixes (6s)</div>
+                  <div className={`mt-0.5 text-lg font-black ${isLightTheme ? 'text-[#9f1239]' : 'text-[#fb8500]'}`}>
+                    {stats.sixes}
+                  </div>
                 </div>
-                <div className="rounded-xl border border-[#fb8500]/40 bg-slate-950/85 p-2.5 text-center">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Total 6s</div>
-                  <div className="mt-0.5 text-lg font-black text-[#fb8500] sm:text-xl">{stats.sixes}</div>
+                <div
+                  className={`rounded-xl border p-2.5 text-center transition-transform duration-300 ${
+                    statReaction?.key === 'bowl' ? 'scale-105 ring-2 ring-[#FF7E7E]' : ''
+                  } ${
+                    isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]' : 'border-[#fb8500]/30 bg-[#241928]'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold uppercase opacity-75">Wickets</div>
+                  <div className={`mt-0.5 text-lg font-black ${isLightTheme ? 'text-[#9f1239]' : 'text-[#ffb703]'}`}>
+                    {stats.wickets}
+                  </div>
                 </div>
-                <div className="col-span-2 rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center sm:col-span-1">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Awards</div>
-                  <div className="mt-0.5 text-lg font-black text-[#ffb703] sm:text-xl">
+                <div
+                  className={`col-span-2 rounded-xl border p-2.5 text-center sm:col-span-1 ${
+                    isLightTheme ? 'border-[#FFA259] bg-[#FFEDB9]' : 'border-[#fb8500]/30 bg-[#241928]'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold uppercase opacity-75">Awards</div>
+                  <div className="mt-0.5 text-lg font-black">
                     {officialAwards.length + autoBadges.length}
                   </div>
                 </div>
@@ -1651,51 +1881,52 @@ const PlayerProfileModal = ({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
-          {/* PER-MATCH RUNS, WICKETS, FOURS & SIXES TABLE */}
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/75">
-            <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-3.5 py-2.5">
-              <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
-                Per-Match Runs, Wickets, 4s & 6s
+          {/* Deduplicated Match-by-Match Breakdown */}
+          <div
+            className={`rounded-2xl border p-3.5 ${
+              isLightTheme ? 'border-[#FFA259] bg-[#fff7dc]' : 'border-[#fb8500]/25 bg-[#241928]'
+            }`}
+          >
+            <div className="mb-2.5 flex items-center justify-between">
+              <h3 className={`text-xs font-black uppercase tracking-wider ${isLightTheme ? 'text-[#9a3412]' : 'text-[#ffb703]'}`}>
+                Match-by-Match Performance ({stats.matchBreakdown.length})
               </h3>
-              <span className="text-[11px] font-semibold text-slate-400">
-                {stats.matchLog.length} Match{stats.matchLog.length === 1 ? '' : 'es'}
-              </span>
+              <span className="text-[11px] font-bold opacity-75">SR {calcStrikeRate(stats.runs, stats.balls)}</span>
             </div>
 
-            {stats.matchLog.length === 0 ? (
-              <div className="px-4 py-5 text-center text-xs text-slate-500">
-                No match appearances recorded for {playerName} yet.
-              </div>
+            {stats.matchBreakdown.length === 0 ? (
+              <p className="py-2 text-xs opacity-75">No match performances recorded yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-800 bg-slate-900/50 text-[10px] uppercase text-slate-400">
+                  <thead className="border-b border-current/15 text-[10px] uppercase opacity-75">
                     <tr>
-                      <th className="px-3.5 py-2">Match</th>
-                      <th className="px-2 py-2 text-right">Runs</th>
-                      <th className="px-2 py-2 text-right">Wkts</th>
-                      <th className="px-2 py-2 text-right">4s</th>
-                      <th className="px-3.5 py-2 text-right">6s</th>
+                      <th className="pb-2 pr-2">Match</th>
+                      <th className="px-2 pb-2 text-right">Runs</th>
+                      <th className="px-2 pb-2 text-right">Balls</th>
+                      <th className="px-2 pb-2 text-right">4s</th>
+                      <th className="px-2 pb-2 text-right">6s</th>
+                      <th className="pl-2 pb-2 text-right">Wkts</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
-                    {stats.matchLog.map((entry, idx) => (
-                      <tr key={`${entry.matchId}-${idx}`} className="hover:bg-slate-900/60">
-                        <td className="px-3.5 py-2.5">
-                          <div className="font-bold text-slate-200">{entry.matchTitle}</div>
-                          <div className="text-[10px] text-slate-500">
-                            {entry.statusLabel}
-                            {entry.ballsBowled > 0 ? ` • Bowl: ${entry.wickets}/${entry.runsConceded} (${formatOvers(entry.ballsBowled)} ov)` : ''}
+                  <tbody className="divide-y divide-current/10">
+                    {stats.matchBreakdown.map((mb) => (
+                      <tr key={mb.matchId}>
+                        <td className="py-2 pr-2">
+                          <div className="font-bold">{mb.matchTitle}</div>
+                          <div className="text-[10px] opacity-75">
+                            {mb.date} • {mb.dismissal}
                           </div>
                         </td>
-                        <td className="px-2 py-2.5 text-right font-mono font-black text-[#fb8500]">
-                          {entry.runs}{entry.isOut ? '' : '*'}
+                        <td className={`px-2 py-2 text-right font-mono font-black ${isLightTheme ? 'text-[#9a3412]' : 'text-[#fb8500]'}`}>
+                          {mb.runs}
                         </td>
-                        <td className="px-2 py-2.5 text-right font-mono font-black text-[#ffb703]">
-                          {entry.wickets ?? 0}
+                        <td className="px-2 py-2 text-right font-mono">{mb.balls}</td>
+                        <td className="px-2 py-2 text-right font-mono font-bold">{mb.fours}</td>
+                        <td className="px-2 py-2 text-right font-mono font-bold">{mb.sixes}</td>
+                        <td className={`pl-2 py-2 text-right font-mono font-black ${isLightTheme ? 'text-[#9f1239]' : 'text-[#ffb703]'}`}>
+                          {mb.wickets}
                         </td>
-                        <td className="px-2 py-2.5 text-right font-mono font-bold text-[#ffb703]">{entry.fours}</td>
-                        <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#fb8500]">{entry.sixes}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1704,20 +1935,25 @@ const PlayerProfileModal = ({
             )}
           </div>
 
-          <div className="rounded-2xl border border-[#ffb703]/35 bg-gradient-to-br from-[#fb8500]/15 via-slate-950 to-slate-950 p-3.5">
+          {/* Awards & Honours */}
+          <div
+            className={`rounded-2xl border p-3.5 ${
+              isLightTheme ? 'border-[#FFA259] bg-[#FFCB56]/35' : 'border-[#ffb703]/30 bg-[#241928]'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#ffb703]">
+              <h3 className={`flex items-center gap-2 text-xs font-black uppercase tracking-wider ${isLightTheme ? 'text-[#9a3412]' : 'text-[#ffb703]'}`}>
                 <AwardIcon className="h-4 w-4" />
-                Awards & Milestones
+                Awards & Honours
               </h3>
-              <span className="text-[11px] font-bold text-slate-400">
+              <span className="text-[11px] font-bold opacity-80">
                 {officialAwards.length} Official • {autoBadges.length} Milestones
               </span>
             </div>
 
             {officialAwards.length === 0 && autoBadges.length === 0 ? (
-              <p className="mt-2.5 text-xs text-slate-400">
-                No tournament awards recorded yet. Score fours, sixes, or grant official awards in Admin Mode.
+              <p className="mt-2.5 text-xs opacity-80">
+                No tournament awards recorded yet. Score boundaries, take wickets, or assign official awards in Admin Mode.
               </p>
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">
@@ -1727,7 +1963,11 @@ const PlayerProfileModal = ({
                   return (
                     <span
                       key={awardId}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb703]/60 bg-[#ffb703]/20 px-3 py-1 text-xs font-black text-[#ffb703]"
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-black ${
+                        isLightTheme
+                          ? 'border-[#FF7E7E] bg-[#FF7E7E]/30 text-[#241610]'
+                          : 'border-[#ffb703]/50 bg-[#3b2a3f] text-[#ffb703]'
+                      }`}
                     >
                       <span>{meta.icon}</span>
                       {meta.label}
@@ -1737,7 +1977,11 @@ const PlayerProfileModal = ({
                 {autoBadges.map((b) => (
                   <span
                     key={b.label}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#fb8500]/50 bg-[#fb8500]/15 px-3 py-1 text-xs font-bold text-[#ffb703]"
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                      isLightTheme
+                        ? 'border-[#FFA259] bg-[#FFEDB9] text-[#241610]'
+                        : 'border-[#fb8500]/40 bg-[#3b2a3f]/80 text-[#fb8500]'
+                    }`}
                   >
                     <span>{b.icon}</span>
                     {b.label}
@@ -1747,8 +1991,8 @@ const PlayerProfileModal = ({
             )}
 
             {isAdminUnlocked && (
-              <div className="mt-4 border-t border-slate-800 pt-3">
-                <div className="mb-2 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <div className="mt-4 border-t border-current/15 pt-3">
+                <div className="mb-2 text-[10px] font-black uppercase tracking-wider opacity-75">
                   Admin Quick Grant / Revoke Awards
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1761,8 +2005,12 @@ const PlayerProfileModal = ({
                         onClick={() => onToggleOfficialAward(playerName, award.id)}
                         className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
                           active
-                            ? 'bg-[#ffb703] text-slate-950'
-                            : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-[#fb8500] hover:text-white'
+                            ? isLightTheme
+                              ? 'bg-[#FF7E7E] text-[#241610]'
+                              : 'bg-[#ffb703] text-slate-950'
+                            : isLightTheme
+                            ? 'border border-[#FFA259] bg-[#FFEDB9] text-[#241610]'
+                            : 'border border-[#fb8500]/30 bg-[#1a121d] text-slate-300'
                         }`}
                       >
                         <span>{award.icon}</span>
@@ -1786,27 +2034,33 @@ const PlayerProfileModal = ({
 function GcettsTournamentApp() {
   const initialAccess = useMemo(() => parseUrlAccessMode(), []);
 
-  // Navigation & Public/Admin Access State
+  // Theme State ('dark' | 'light')
+  const [uiTheme, setUiTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch (e) {}
+    return 'dark';
+  });
+  const isLightTheme = uiTheme === 'light';
+
+  const toggleUiTheme = () => {
+    setUiTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch (e) {}
+      return next;
+    });
+  };
+
+  // Navigation & Access State
   const [activePage, setActivePage] = useState(initialAccess.initialPage);
   const [isPublicViewOnly, setIsPublicViewOnly] = useState(initialAccess.isPublicLocked);
   const [previewingPublicFromAdmin, setPreviewingPublicFromAdmin] = useState(false);
   const [shareBaseUrl, setShareBaseUrl] = useState(getDefaultBaseUrl);
   const [copiedKey, setCopiedKey] = useState('');
-  const [themeMode, setThemeMode] = useState(() => {
-    try {
-      const savedTheme = localStorage.getItem('gcetts_theme_mode_v1');
-      return savedTheme === 'light' ? 'light' : 'dark';
-    } catch (e) {
-      return 'dark';
-    }
-  });
-  const isLightTheme = themeMode === 'light';
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('gcetts_theme_mode_v1', themeMode);
-    } catch (e) {}
-  }, [themeMode]);
+  const [isStadiumFullScreen, setIsStadiumFullScreen] = useState(false);
 
   // Load saved tournament state synchronously on initial mount
   const savedState = useMemo(() => {
@@ -1826,8 +2080,10 @@ function GcettsTournamentApp() {
 
   const [adminPin, setAdminPin] = useState(() => readSavedAdminPin());
   const [teams, setTeams] = useState(() => savedState?.teams || cloneOfficialTeams());
-  const [match, setMatch] = useState(() => savedState?.match || createDec2OfficialMatch());
-  const [history, setHistory] = useState(() => savedState?.history || [createDec2OfficialMatch()]);
+  const [match, setMatch] = useState(() => savedState?.match || createDec2CompletedMatch());
+  const [history, setHistory] = useState(() =>
+    Array.isArray(savedState?.history) ? savedState.history : [createDec2CompletedMatch()]
+  );
   const [playerAwards, setPlayerAwards] = useState(() => savedState?.playerAwards || {});
   const [customLogoUrl, setCustomLogoUrl] = useState(() => {
     try {
@@ -1837,17 +2093,17 @@ function GcettsTournamentApp() {
     }
   });
 
-  // Automatic Cross-Device Live Broadcast & Sync State (PeerJS)
-  const [livePeerId, setLivePeerId] = useState(MASTER_PEER_ROOM_ID);
-  const [peerStatus, setPeerStatus] = useState('connecting'); // 'offline' | 'connecting' | 'broadcasting' | 'connected'
+  // PeerJS + BroadcastChannel Automatic Live Sync
+  const [livePeerId, setLivePeerId] = useState(MASTER_LIVE_PEER_ID);
+  const [peerStatus, setPeerStatus] = useState('offline');
   const [connectedViewersCount, setConnectedViewersCount] = useState(0);
   const peerInstanceRef = useRef(null);
+  const hostConnRef = useRef(null);
   const viewerConnectionsRef = useRef([]);
-  const masterBridgeConnRef = useRef(null);
-  const broadcastChannelRef = useRef(null);
   const latestPayloadRef = useRef(null);
   const lastSyncTimestampRef = useRef(savedState?.updatedAt || 0);
-  const isApplyingRemoteSyncRef = useRef(false);
+  const isApplyingRemoteRef = useRef(false);
+  const broadcastChannelRef = useRef(null);
 
   // Admin Auth & Sub-Tab State
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
@@ -1863,8 +2119,8 @@ function GcettsTournamentApp() {
   const [pinUpdateBanner, setPinUpdateBanner] = useState('');
   const [pinUpdateError, setPinUpdateError] = useState('');
 
-  // Scorecard Tab & Player Profile Modal State
-  const [scorecardInningsIdx, setScorecardInningsIdx] = useState(0);
+  // Scorecard & Player Modal State
+  const [scorecardInningsIdx, setScorecardInningsIdx] = useState(1);
   const [selectedPlayerName, setSelectedPlayerName] = useState('');
 
   // Stadium Pop-up & Toast Notification State
@@ -1877,202 +2133,251 @@ function GcettsTournamentApp() {
   const [setupTossWinner, setSetupTossWinner] = useState('A');
   const [setupTossDecision, setSetupTossDecision] = useState('bat');
   const [setupOvers, setSetupOvers] = useState(8);
-  const [setupTitle, setSetupTitle] = useState('Match 1 • GCETTS 8-Over League');
+  const [setupTitle, setSetupTitle] = useState('Match 2 • GCETTS 8-Over League');
 
-  // On-the-Fly Live Scorer Inputs & Wicket Modal
+  // On-the-Fly Live Scorer Dropdowns & Wicket Modal
   const [strikerInput, setStrikerInput] = useState('');
   const [nonStrikerInput, setNonStrikerInput] = useState('');
   const [bowlerInput, setBowlerInput] = useState('');
   const [wicketModalOpen, setWicketModalOpen] = useState(false);
   const [wicketType, setWicketType] = useState('Caught');
   const [wicketFielder, setWicketFielder] = useState('');
+  const [wicketOutPlayer, setWicketOutPlayer] = useState('striker');
   const [nextBatterInput, setNextBatterInput] = useState('');
 
   // Settings & Team Editor State
   const [logoUrlDraft, setLogoUrlDraft] = useState('');
   const [selectedEditTeamId, setSelectedEditTeamId] = useState('A');
-  const [teamDrafts, setTeamDrafts] = useState(() => savedState?.teams || cloneOfficialTeams());
-  const [hasUnsavedTeamChanges, setHasUnsavedTeamChanges] = useState(false);
-  const [teamSavedBanner, setTeamSavedBanner] = useState('');
   const [confirmResetModal, setConfirmResetModal] = useState(false);
   const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
-  // Helper to broadcast state immediately via BroadcastChannel & active PeerJS channels
-  const broadcastStateEverywhere = (stateBundle) => {
-    latestPayloadRef.current = stateBundle;
+  const [squadSavedBanner, setSquadSavedBanner] = useState('');
+
+  const showToast = (msg, type = 'info') => {
+    setToast({ msg, type, id: Date.now() });
+    setTimeout(() => {
+      setToast((curr) => (curr && curr.msg === msg ? null : curr));
+    }, 3200);
+  };
+
+  // Escape key exits full screen stadium
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && isStadiumFullScreen) {
+        setIsStadiumFullScreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isStadiumFullScreen]);
+
+  const applyIncomingSyncData = (data, updatedAt = Date.now()) => {
+    if (!data || updatedAt <= lastSyncTimestampRef.current) return;
+    lastSyncTimestampRef.current = updatedAt;
+    isApplyingRemoteRef.current = true;
+    if (Array.isArray(data.teams)) setTeams(data.teams);
+    if (data.match) setMatch(data.match);
+    if (Array.isArray(data.history)) setHistory(data.history);
+    if (data.playerAwards) setPlayerAwards(data.playerAwards);
+    if (typeof data.customLogoUrl === 'string') setCustomLogoUrl(data.customLogoUrl);
+    setTimeout(() => {
+      isApplyingRemoteRef.current = false;
+    }, 50);
+  };
+
+  const broadcastStateEverywhere = (payloadData, ts) => {
+    const packet = {
+      type: 'GCETTS_STATE_SYNC',
+      updatedAt: ts,
+      data: payloadData
+    };
     if (broadcastChannelRef.current) {
       try {
-        broadcastChannelRef.current.postMessage({
-          type: 'GCETTS_STATE_SYNC',
-          data: stateBundle
-        });
+        broadcastChannelRef.current.postMessage(packet);
       } catch (e) {}
     }
-    if (viewerConnectionsRef.current.length > 0) {
-      const payload = {
-        type: 'GCETTS_STATE_SYNC',
-        data: stateBundle
-      };
-      viewerConnectionsRef.current.forEach((conn) => {
-        if (conn && conn.open) {
-          try {
-            conn.send(payload);
-          } catch (e) {}
-        }
-      });
-    }
-
-    // 2. If this device is connected as a client to another master host, push update to master to relay to everyone
-    if (masterBridgeConnRef.current && masterBridgeConnRef.current.open) {
+    viewerConnectionsRef.current.forEach((conn) => {
+      if (conn && conn.open) {
+        try {
+          conn.send(packet);
+        } catch (e) {}
+      }
+    });
+    if (hostConnRef.current && hostConnRef.current.open) {
       try {
-        masterBridgeConnRef.current.send({
-          type: 'GCETTS_ADMIN_PUSH',
-          data: stateBundle
-        });
+        hostConnRef.current.send(packet);
       } catch (e) {}
     }
   };
 
-  // Persist full tournament state + PIN to localStorage & AUTOMATICALLY broadcast on every single change
   useEffect(() => {
+    latestPayloadRef.current = { teams, match, history, playerAwards, customLogoUrl };
+  }, [teams, match, history, playerAwards, customLogoUrl]);
+
+  // Persist tournament state + PIN and broadcast automatically on any change
+  useEffect(() => {
+    if (isApplyingRemoteRef.current) return;
     const nowTs = Date.now();
     lastSyncTimestampRef.current = nowTs;
-    const stateBundle = {
-      teams,
-      match,
-      history,
-      playerAwards,
-      adminPin,
-      customLogoUrl,
-      updatedAt: nowTs
-    };
+    const snapshotData = { teams, match, history, playerAwards, customLogoUrl };
 
     try {
       localStorage.setItem(PIN_STORAGE_KEY, adminPin);
       localStorage.setItem(LOGO_STORAGE_KEY, customLogoUrl || '');
-      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(stateBundle));
+      localStorage.setItem(
+        STATE_STORAGE_KEY,
+        JSON.stringify({
+          ...snapshotData,
+          adminPin,
+          updatedAt: nowTs
+        })
+      );
     } catch (err) {
       console.error('Storage save warning:', err);
     }
 
-    // Avoid echo-loop when applying an incoming remote update
-    if (isApplyingRemoteSyncRef.current) {
-      isApplyingRemoteSyncRef.current = false;
+    broadcastStateEverywhere(snapshotData, nowTs);
+  }, [teams, match, history, playerAwards, adminPin, customLogoUrl]);
+
+  // Cross-tab BroadcastChannel & storage listener
+  useEffect(() => {
+    if (typeof window.BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new window.BroadcastChannel('gcetts_cricket_sync_channel');
+        broadcastChannelRef.current = bc;
+        bc.onmessage = (event) => {
+          if (event?.data?.type === 'GCETTS_STATE_SYNC') {
+            applyIncomingSyncData(event.data.data, event.data.updatedAt || Date.now());
+          }
+        };
+      } catch (e) {}
+    }
+
+    const onStorage = (e) => {
+      if (e.key === PIN_STORAGE_KEY && e.newValue && /^\d{6}$/.test(e.newValue)) {
+        setAdminPin(e.newValue);
+      }
+      if (e.key === STATE_STORAGE_KEY && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          applyIncomingSyncData(parsed, parsed.updatedAt || Date.now());
+          if (parsed.adminPin && /^\d{6}$/.test(parsed.adminPin)) setAdminPin(parsed.adminPin);
+        } catch (err) {}
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      if (broadcastChannelRef.current) {
+        try {
+          broadcastChannelRef.current.close();
+        } catch (e) {}
+      }
+    };
+  }, []);
+
+  // Load PeerJS dynamically & establish automatic two-way sync on deployed domains
+  useEffect(() => {
+    if (isSandboxedEnvironment()) {
+      setPeerStatus('offline');
       return;
     }
 
-    broadcastStateEverywhere(stateBundle);
-  }, [teams, match, history, playerAwards, adminPin, customLogoUrl]);
+    let cancelled = false;
+    const targetRoomId = initialAccess.hostPeerId || MASTER_LIVE_PEER_ID;
 
-  // Cross-tab storage listener
-  // AUTOMATIC CROSS-DEVICE LIVE SYNC (AUTO-CLAIM HOST WHEN ADMIN UNLOCKS + AUTO-BROADCAST EVERY BALL)
-  useEffect(() => {
-    let isCancelled = false;
-    let reconnectTimer = null;
-    const targetRoomId = initialAccess.hostPeerId || MASTER_PEER_ROOM_ID;
-
-    const applyIncomingState = (incomingData) => {
-      if (!incomingData) return;
-      // Ignore stale packets older than our own local change
-      if (incomingData.updatedAt && incomingData.updatedAt <= lastSyncTimestampRef.current) {
-        return;
-      }
-      isApplyingRemoteSyncRef.current = true;
-      if (incomingData.updatedAt) lastSyncTimestampRef.current = incomingData.updatedAt;
-      if (incomingData.teams) setTeams(incomingData.teams);
-      if (incomingData.match) {
-        setMatch(incomingData.match);
-        setScorecardInningsIdx(incomingData.match.currentInningsIndex || 0);
-      }
-      if (Array.isArray(incomingData.history)) setHistory(incomingData.history);
-      if (incomingData.playerAwards) setPlayerAwards(incomingData.playerAwards);
-      if (typeof incomingData.customLogoUrl === 'string') setCustomLogoUrl(incomingData.customLogoUrl);
+    const cleanupPeer = () => {
+      try {
+        if (hostConnRef.current) hostConnRef.current.close();
+      } catch (e) {}
+      try {
+        if (peerInstanceRef.current) peerInstanceRef.current.destroy();
+      } catch (e) {}
+      hostConnRef.current = null;
+      peerInstanceRef.current = null;
+      viewerConnectionsRef.current = [];
     };
 
-    const connectAsViewerOrBridge = (PeerCtor) => {
-      if (isCancelled) return;
+    const connectAsViewer = () => {
+      if (cancelled || typeof window.Peer === 'undefined') return;
+      cleanupPeer();
       setPeerStatus('connecting');
-      const clientPeer = new PeerCtor();
+      const clientPeer = new window.Peer();
       peerInstanceRef.current = clientPeer;
 
       clientPeer.on('open', () => {
-        if (isCancelled) return;
+        if (cancelled) return;
         const conn = clientPeer.connect(targetRoomId, { reliable: true });
-        masterBridgeConnRef.current = conn;
-
+        hostConnRef.current = conn;
         conn.on('open', () => {
-          if (isCancelled) return;
+          if (cancelled) return;
           setPeerStatus('connected');
-          setLivePeerId(targetRoomId);
-          // If admin is unlocked on this device, immediately push our latest state; otherwise request sync
-          if (isAdminUnlocked && latestPayloadRef.current) {
-            conn.send({ type: 'GCETTS_ADMIN_PUSH', data: latestPayloadRef.current });
-          } else {
-            conn.send({ type: 'GCETTS_REQUEST_SYNC' });
+          if (latestPayloadRef.current && lastSyncTimestampRef.current > 0) {
+            try {
+              conn.send({
+                type: 'GCETTS_STATE_SYNC',
+                updatedAt: lastSyncTimestampRef.current,
+                data: latestPayloadRef.current
+              });
+            } catch (e) {}
           }
         });
         conn.on('data', (msg) => {
           if (msg?.type === 'GCETTS_STATE_SYNC' && msg.data) {
-            applyIncomingState(msg.data);
+            applyIncomingSyncData(msg.data, msg.updatedAt || Date.now());
           }
         });
         conn.on('close', () => {
-          masterBridgeConnRef.current = null;
-          if (!isCancelled) {
-            setPeerStatus('offline');
-            reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 2500);
-          }
+          if (!cancelled) setPeerStatus('offline');
         });
         conn.on('error', () => {
-          masterBridgeConnRef.current = null;
-          if (!isCancelled) {
-            setPeerStatus('offline');
-          }
+          if (!cancelled) setPeerStatus('offline');
         });
       });
 
       clientPeer.on('error', () => {
-        if (!isCancelled) {
-          setPeerStatus('offline');
-          reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 3000);
-        }
+        if (!cancelled) setPeerStatus('offline');
       });
     };
 
-    const claimMasterBroadcaster = (PeerCtor) => {
-      if (isCancelled) return;
+    const initAutoSyncMesh = () => {
+      if (cancelled || typeof window.Peer === 'undefined') return;
+      cleanupPeer();
       setPeerStatus('connecting');
-      const hostPeer = new PeerCtor(targetRoomId);
+
+      const hostPeer = new window.Peer(targetRoomId);
       peerInstanceRef.current = hostPeer;
 
       hostPeer.on('open', (id) => {
-        if (isCancelled) return;
+        if (cancelled) return;
         setLivePeerId(id);
         setPeerStatus('broadcasting');
-        masterBridgeConnRef.current = null;
       });
 
       hostPeer.on('connection', (conn) => {
         viewerConnectionsRef.current.push(conn);
-        const updateCount = () => {
-          setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c && c.open).length);
+        const updateViewerCount = () => {
+          setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
         };
         conn.on('open', () => {
-          updateCount();
+          updateViewerCount();
           if (latestPayloadRef.current) {
-            conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
+            try {
+              conn.send({
+                type: 'GCETTS_STATE_SYNC',
+                updatedAt: lastSyncTimestampRef.current || Date.now(),
+                data: latestPayloadRef.current
+              });
+            } catch (e) {}
           }
         });
         conn.on('data', (msg) => {
-          if (msg?.type === 'GCETTS_REQUEST_SYNC' && latestPayloadRef.current) {
-            conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
-          }
-          // If an unlocked admin on another device pushes an update, accept & rebroadcast to all viewers
-          if (msg?.type === 'GCETTS_ADMIN_PUSH' && msg.data) {
-            applyIncomingState(msg.data);
-            viewerConnectionsRef.current.forEach((c) => {
-              if (c && c.open && c !== conn) {
+          if (msg?.type === 'GCETTS_STATE_SYNC' && msg.data) {
+            const incomingTs = msg.updatedAt || Date.now();
+            applyIncomingSyncData(msg.data, incomingTs);
+            viewerConnectionsRef.current.forEach((otherConn) => {
+              if (otherConn !== conn && otherConn.open) {
                 try {
-                  c.send({ type: 'GCETTS_STATE_SYNC', data: msg.data });
+                  otherConn.send({ type: 'GCETTS_STATE_SYNC', updatedAt: incomingTs, data: msg.data });
                 } catch (e) {}
               }
             });
@@ -2080,201 +2385,113 @@ function GcettsTournamentApp() {
         });
         conn.on('close', () => {
           viewerConnectionsRef.current = viewerConnectionsRef.current.filter((c) => c !== conn);
-          updateCount();
+          updateViewerCount();
         });
       });
 
       hostPeer.on('error', (err) => {
-        if (isCancelled) return;
-        // If another tab/device already holds the master room ID, connect to it as a two-way bridge
+        if (cancelled) return;
         if (err?.type === 'unavailable-id') {
-          try {
-            hostPeer.destroy();
-          } catch (e) {}
-          connectAsViewerOrBridge(PeerCtor);
+          connectAsViewer();
         } else {
           setPeerStatus('offline');
-          reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 3000);
         }
       });
     };
 
-    const initAutoMesh = (PeerCtor) => {
-      if (isCancelled || !PeerCtor) return;
-      if (peerInstanceRef.current) {
-        try {
-          peerInstanceRef.current.destroy();
-        } catch (e) {}
-      }
-      try {
-        if (initialAccess.hostPeerId && !isAdminUnlocked) {
-          connectAsViewerOrBridge(PeerCtor);
-        } else {
-          claimMasterBroadcaster(PeerCtor);
-        }
-      } catch (err) {
-        setPeerStatus('offline');
-      }
-    };
-
-    // Always enable same-origin BroadcastChannel for instant multi-tab sync even in sandboxed Canvas
-    if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function') {
-      try {
-        const bc = new window.BroadcastChannel('gcetts_live_sync_channel_v1');
-        broadcastChannelRef.current = bc;
-        bc.onmessage = (event) => {
-          if (event?.data?.type === 'GCETTS_STATE_SYNC' && event.data.data) {
-            applyIncomingState(event.data.data);
-          }
-        };
-      } catch (e) {}
-    }
-
-    if (isSandboxedEnvironment()) {
-      setPeerStatus('local');
+    if (typeof window.Peer !== 'undefined') {
+      initAutoSyncMesh();
     } else {
-      loadPeerJsScript()
-        .then((PeerCtor) => {
-          if (PeerCtor && !isCancelled) {
-            initAutoMesh(PeerCtor);
-          } else {
-            setPeerStatus('offline');
-          }
-        })
-        .catch(() => {
-          if (!isCancelled) setPeerStatus('offline');
-        });
+      const existingScript = document.querySelector('script[data-peerjs-cdn="true"]');
+      if (existingScript) {
+        existingScript.addEventListener('load', initAutoSyncMesh);
+      } else {
+        const script = document.createElement('script');
+        script.src = 'https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js';
+        script.async = true;
+        script.dataset.peerjsCdn = 'true';
+        script.onload = initAutoSyncMesh;
+        script.onerror = () => setPeerStatus('offline');
+        document.head.appendChild(script);
+      }
     }
 
-    // Also auto-reconnect immediately when switching back to the browser tab or regaining internet
     const handleVisibilityOrOnline = () => {
-      if (isSandboxedEnvironment()) return;
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        if (!peerInstanceRef.current || peerInstanceRef.current.disconnected || peerInstanceRef.current.destroyed) {
-          loadPeerJsScript()
-            .then((PeerCtor) => {
-              if (PeerCtor && !isCancelled) initAutoMesh(PeerCtor);
-            })
-            .catch(() => {});
+      if (document.visibilityState === 'visible') {
+        const peerObj = peerInstanceRef.current;
+        if (!peerObj || peerObj.destroyed || peerObj.disconnected) {
+          initAutoSyncMesh();
         } else if (latestPayloadRef.current) {
-          broadcastStateEverywhere(latestPayloadRef.current);
+          broadcastStateEverywhere(latestPayloadRef.current, lastSyncTimestampRef.current || Date.now());
         }
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
     window.addEventListener('online', handleVisibilityOrOnline);
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
 
     return () => {
-      isCancelled = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      cancelled = true;
       window.removeEventListener('online', handleVisibilityOrOnline);
-      if (broadcastChannelRef.current) {
-        try {
-          broadcastChannelRef.current.close();
-        } catch (e) {}
-      }
-      if (peerInstanceRef.current) {
-        try {
-          peerInstanceRef.current.destroy();
-        } catch (e) {}
-      }
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      cleanupPeer();
     };
-  }, [initialAccess.hostPeerId, isAdminUnlocked]);
+  }, [initialAccess.hostPeerId]);
 
-  // Manual Re-sync / Claim Live Host button in Admin Panel (backup option)
-  const startLiveBroadcast = async () => {
+  const startLiveBroadcast = () => {
     if (isSandboxedEnvironment()) {
-      if (latestPayloadRef.current) {
-        broadcastStateEverywhere(latestPayloadRef.current);
-      }
-      setPeerStatus('local');
-      showToast('Local Preview Sync active! Deploy to Vercel for cross-device WebSocket sync.', 'info');
+      showToast('Local tab sync active (PeerJS WebSockets activate automatically once deployed to Vercel).', 'info');
       return;
     }
-    const PeerCtor = await loadPeerJsScript();
-    if (!PeerCtor) {
-      showToast('Live PeerJS library unavailable offline.', 'error');
+    if (typeof window.Peer === 'undefined') {
+      showToast('Live sync library still loading. Please retry in a second.', 'error');
       return;
     }
-    if (peerInstanceRef.current) {
-      try {
-        peerInstanceRef.current.destroy();
-      } catch (e) {}
-    }
-    setPeerStatus('connecting');
     try {
-      const hostPeer = new PeerCtor(MASTER_PEER_ROOM_ID);
-      peerInstanceRef.current = hostPeer;
+      if (hostConnRef.current) hostConnRef.current.close();
+      if (peerInstanceRef.current) peerInstanceRef.current.destroy();
+    } catch (e) {}
 
-      hostPeer.on('open', (id) => {
-        setLivePeerId(id);
-        setPeerStatus('broadcasting');
-        masterBridgeConnRef.current = null;
-        showToast('Live Broadcast Host Active!', 'success');
-      });
+    setPeerStatus('connecting');
+    const hostPeer = new window.Peer(MASTER_LIVE_PEER_ID);
+    peerInstanceRef.current = hostPeer;
 
-      hostPeer.on('connection', (conn) => {
-        viewerConnectionsRef.current.push(conn);
-        const updateCount = () => {
-          setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c && c.open).length);
-        };
-        conn.on('open', () => {
-          updateCount();
-          if (latestPayloadRef.current) {
-            conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
-          }
-        });
-        conn.on('data', (msg) => {
-          if (msg?.type === 'GCETTS_REQUEST_SYNC' && latestPayloadRef.current) {
-            conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
-          }
-          if (msg?.type === 'GCETTS_ADMIN_PUSH' && msg.data) {
-            isApplyingRemoteSyncRef.current = true;
-            if (msg.data.teams) setTeams(msg.data.teams);
-            if (msg.data.match) setMatch(msg.data.match);
-            if (Array.isArray(msg.data.history)) setHistory(msg.data.history);
-            if (msg.data.playerAwards) setPlayerAwards(msg.data.playerAwards);
-          }
-        });
-        conn.on('close', () => {
-          viewerConnectionsRef.current = viewerConnectionsRef.current.filter((c) => c !== conn);
-          updateCount();
-        });
-      });
+    hostPeer.on('open', (id) => {
+      setLivePeerId(id);
+      setPeerStatus('broadcasting');
+      if (latestPayloadRef.current) {
+        broadcastStateEverywhere(latestPayloadRef.current, Date.now());
+      }
+      showToast('Live Host Room Claimed! All connected phones synced.', 'success');
+    });
 
-      hostPeer.on('error', (err) => {
-        if (err?.type === 'unavailable-id') {
-          const bridgePeer = new PeerCtor();
-          peerInstanceRef.current = bridgePeer;
-          bridgePeer.on('open', () => {
-            const conn = bridgePeer.connect(MASTER_PEER_ROOM_ID, { reliable: true });
-            masterBridgeConnRef.current = conn;
-            conn.on('open', () => {
-              setPeerStatus('connected');
-              if (latestPayloadRef.current) {
-                conn.send({ type: 'GCETTS_ADMIN_PUSH', data: latestPayloadRef.current });
-              }
-              showToast('Synced to Master Live Broadcast!', 'success');
-            });
+    hostPeer.on('connection', (conn) => {
+      viewerConnectionsRef.current.push(conn);
+      setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
+      conn.on('open', () => {
+        setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
+        if (latestPayloadRef.current) {
+          conn.send({
+            type: 'GCETTS_STATE_SYNC',
+            updatedAt: lastSyncTimestampRef.current || Date.now(),
+            data: latestPayloadRef.current
           });
-        } else {
-          setPeerStatus('offline');
-          showToast('Could not connect live sync. Check internet connection.', 'error');
         }
       });
-    } catch (e) {
-      setPeerStatus('offline');
-      showToast('Live WebSocket blocked in this environment.', 'info');
-    }
-  };
+      conn.on('close', () => {
+        viewerConnectionsRef.current = viewerConnectionsRef.current.filter((c) => c !== conn);
+        setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
+      });
+    });
 
-  const showToast = (msg, type = 'info') => {
-    setToast({ msg, type, id: Date.now() });
-    setTimeout(() => {
-      setToast((curr) => (curr && curr.msg === msg ? null : curr));
-    }, 3200);
+    hostPeer.on('error', (err) => {
+      if (err?.type === 'unavailable-id') {
+        showToast('Master room already active on another tab; auto-relaying your updates!', 'info');
+      } else {
+        setPeerStatus('offline');
+        showToast('Could not claim live room. Check internet connection.', 'error');
+      }
+    });
   };
 
   const currentInnings = match.innings[match.currentInningsIndex] || match.innings[0];
@@ -2287,16 +2504,14 @@ function GcettsTournamentApp() {
     setBowlerInput(currentInnings.bowler || '');
   }, [currentInnings.striker, currentInnings.nonStriker, currentInnings.bowler, match.currentInningsIndex]);
 
-  // Trigger stadium pop-up for EVERY delivery type (DOT, 1, 2, 3, 4, 6, EXTRA, WICKET)
   useEffect(() => {
     if (!match.lastEvent?.id) return;
-    if (['DOT', 'RUNS', 'FOUR', 'SIX', 'EXTRA', 'WICKET'].includes(match.lastEvent.type)) {
-      setActivePopup(match.lastEvent);
-      const timer = setTimeout(() => setActivePopup(null), 1800);
-      return () => clearTimeout(timer);
-    }
+    setActivePopup(match.lastEvent);
+    const timer = setTimeout(() => setActivePopup(null), 2200);
+    return () => clearTimeout(timer);
   }, [match.lastEvent]);
 
+  // Share URLs
   const cleanBaseUrl = useMemo(() => {
     const trimmed = (shareBaseUrl || '').trim().replace(/\/+$/, '');
     return trimmed || 'https://gcetts-cricket.vercel.app';
@@ -2333,7 +2548,7 @@ function GcettsTournamentApp() {
   };
 
   // ============================================================================
-  // PLAYER STATS AGGREGATOR (INCLUDES PER-MATCH RUNS, 4S & 6S)
+  // PLAYER STATS AGGREGATOR (DEDUPLICATED BY MATCH ID + WICKETS & 4s/6s)
   // ============================================================================
   const findPlayerMetadata = (playerName) => {
     const target = normalizePlayerName(playerName);
@@ -2367,96 +2582,81 @@ function GcettsTournamentApp() {
       bestWickets: -1,
       bestRuns: 9999,
       bestBowling: '-',
-      matchLog: []
+      matchBreakdown: []
     };
 
-    // Deduplicate matches by ID so completed matches in both `history` and active `match` are counted once
     const uniqueMatchesMap = new Map();
-    history.forEach((m) => {
-      if (m && m.id) uniqueMatchesMap.set(m.id, m);
+    [...history, match].forEach((m) => {
+      if (m && m.id && !uniqueMatchesMap.has(m.id)) {
+        uniqueMatchesMap.set(m.id, m);
+      }
     });
-    if (match && match.id) {
-      uniqueMatchesMap.set(match.id, match);
-    }
     const allMatches = Array.from(uniqueMatchesMap.values());
 
     allMatches.forEach((m) => {
-      let matchEntry = null;
+      let matchRuns = 0;
+      let matchBalls = 0;
+      let matchFours = 0;
+      let matchSixes = 0;
+      let matchWickets = 0;
+      let playedInMatch = false;
+      let dismissalText = 'DNB';
 
       (m.innings || []).forEach((inn) => {
         Object.entries(inn.batters || {}).forEach(([bName, bStats]) => {
           if (normalizePlayerName(bName) === target) {
-            agg.runs += bStats.runs || 0;
-            agg.balls += bStats.balls || 0;
-            agg.fours += bStats.fours || 0;
-            agg.sixes += bStats.sixes || 0;
+            playedInMatch = true;
+            const r = bStats.runs || 0;
+            const b = bStats.balls || 0;
+            const f4 = bStats.fours || 0;
+            const s6 = bStats.sixes || 0;
+
+            agg.runs += r;
+            agg.balls += b;
+            agg.fours += f4;
+            agg.sixes += s6;
             agg.battingInnings += 1;
             if (!bStats.isOut) agg.notOuts += 1;
-            if ((bStats.runs || 0) > agg.highestScore) agg.highestScore = bStats.runs || 0;
+            if (r > agg.highestScore) agg.highestScore = r;
 
-            if (!matchEntry) {
-              matchEntry = {
-                matchId: m.id,
-                matchTitle: m.title || 'GCETTS Match',
-                statusLabel: bStats.dismissal || 'not out',
-                runs: bStats.runs || 0,
-                balls: bStats.balls || 0,
-                fours: bStats.fours || 0,
-                sixes: bStats.sixes || 0,
-                isOut: Boolean(bStats.isOut),
-                wickets: 0,
-                runsConceded: 0,
-                ballsBowled: 0
-              };
-            } else {
-              matchEntry.runs += bStats.runs || 0;
-              matchEntry.balls += bStats.balls || 0;
-              matchEntry.fours += bStats.fours || 0;
-              matchEntry.sixes += bStats.sixes || 0;
-              matchEntry.isOut = Boolean(bStats.isOut);
-              matchEntry.statusLabel = bStats.dismissal || matchEntry.statusLabel;
-            }
+            matchRuns += r;
+            matchBalls += b;
+            matchFours += f4;
+            matchSixes += s6;
+            dismissalText = bStats.dismissal || (bStats.isOut ? 'out' : 'not out');
           }
         });
         Object.entries(inn.bowlers || {}).forEach(([bwName, bwStats]) => {
           if (normalizePlayerName(bwName) === target) {
+            playedInMatch = true;
             const w = bwStats.wickets || 0;
             const r = bwStats.runs || 0;
             agg.ballsBowled += bwStats.balls || 0;
             agg.runsConceded += r;
             agg.wickets += w;
             agg.dotsBowled += bwStats.dots || 0;
+            matchWickets += w;
             if (w > agg.bestWickets || (w === agg.bestWickets && r < agg.bestRuns)) {
               agg.bestWickets = w;
               agg.bestRuns = r;
               agg.bestBowling = `${w}/${r}`;
             }
-
-            if (!matchEntry) {
-              matchEntry = {
-                matchId: m.id,
-                matchTitle: m.title || 'GCETTS Match',
-                statusLabel: 'Did not bat',
-                runs: 0,
-                balls: 0,
-                fours: 0,
-                sixes: 0,
-                isOut: false,
-                wickets: w,
-                runsConceded: r,
-                ballsBowled: bwStats.balls || 0
-              };
-            } else {
-              matchEntry.wickets += w;
-              matchEntry.runsConceded += r;
-              matchEntry.ballsBowled += bwStats.balls || 0;
-            }
           }
         });
       });
 
-      if (matchEntry) {
-        agg.matchLog.push(matchEntry);
+      if (playedInMatch) {
+        agg.matchBreakdown.push({
+          matchId: m.id,
+          matchTitle: m.title || 'GCETTS Match',
+          date: m.date || '',
+          runs: matchRuns,
+          balls: matchBalls,
+          fours: matchFours,
+          sixes: matchSixes,
+          wickets: matchWickets,
+          dismissal: dismissalText
+        });
       }
     });
 
@@ -2694,12 +2894,17 @@ function GcettsTournamentApp() {
     const bw = bowlerInput.trim();
 
     if (!s || !bw) {
-      showToast('Select at least Striker and Bowler from the dropdowns.', 'error');
+      showToast('Select both Striker and Bowler from the dropdown first.', 'error');
       return;
     }
 
-    if (s && ns && normalizePlayerName(s) === normalizePlayerName(ns)) {
+    if (ns && normalizePlayerName(s) === normalizePlayerName(ns)) {
       showToast('Striker and Non-Striker cannot be the same player!', 'error');
+      return;
+    }
+
+    if (currentInnings.batters[s]?.isOut || (ns && currentInnings.batters[ns]?.isOut)) {
+      showToast('An OUT batter cannot be placed back on the crease!', 'error');
       return;
     }
 
@@ -2714,7 +2919,7 @@ function GcettsTournamentApp() {
       ensureBowlerRecord(inn, bw);
       return next;
     });
-    showToast('Active batters & bowler updated on field!', 'success');
+    showToast('Active batters & bowler updated live on field!', 'success');
   };
 
   const handleSwapStrike = () => {
@@ -2748,9 +2953,11 @@ function GcettsTournamentApp() {
     const bwName = (currentInnings.bowler || bowlerInput).trim();
 
     if (!sName || !bwName) {
-      showToast('Select Striker and Bowler first before scoring a ball!', 'error');
+      showToast('Select Striker and Bowler from the dropdowns first!', 'error');
       return;
     }
+
+    let overCompleted = false;
 
     setMatch((prev) => {
       const snapshot = JSON.parse(JSON.stringify(prev));
@@ -2835,7 +3042,7 @@ function GcettsTournamentApp() {
 
       if (isWicket) {
         inn.wickets += 1;
-        const outName = inn.striker;
+        const outName = outSlot === 'nonStriker' && inn.nonStriker ? inn.nonStriker : inn.striker;
         const outBatter = inn.batters[outName];
         if (outBatter) {
           outBatter.isOut = true;
@@ -2861,47 +3068,65 @@ function GcettsTournamentApp() {
         next.lastEvent = {
           id: Date.now(),
           type: 'WICKET',
-          headline: 'OUT! WICKET!',
+          title: 'WICKET! OUT',
           subtitle: `${outName} • ${outBatter?.dismissal || dismissalKind}`
         };
 
         const cleanNext = newBatter.trim();
-        inn.striker = cleanNext;
+        if (outSlot === 'nonStriker') {
+          inn.nonStriker = cleanNext;
+        } else {
+          inn.striker = cleanNext;
+        }
         if (cleanNext) ensureBatterRecord(inn, cleanNext);
-      } else if (!isWide && !isBye && !isLegBye && runs === 6) {
+      } else if (isWide) {
+        next.lastEvent = {
+          id: Date.now(),
+          type: 'WIDE',
+          title: `WIDE (+${totalRunsAdded})`,
+          subtitle: `${bwName} strays down the leg/off side`
+        };
+      } else if (isNoBall) {
+        next.lastEvent = {
+          id: Date.now(),
+          type: 'NO BALL',
+          title: `NO BALL (+${totalRunsAdded})`,
+          subtitle: `Free hit delivery coming up!`
+        };
+      } else if (isBye || isLegBye) {
+        next.lastEvent = {
+          id: Date.now(),
+          type: isBye ? 'BYE' : 'LEG BYE',
+          title: `${isBye ? 'BYE' : 'LEG BYE'} (+${runs})`,
+          subtitle: `Sneaked a quick extra run`
+        };
+      } else if (runs === 6) {
         next.lastEvent = {
           id: Date.now(),
           type: 'SIX',
-          headline: '6 RUNS • SIX!',
+          title: 'SIX! 6',
           subtitle: `${sName} smashes ${bwName} into the stands!`
         };
-      } else if (!isWide && !isBye && !isLegBye && runs === 4) {
+      } else if (runs === 4) {
         next.lastEvent = {
           id: Date.now(),
           type: 'FOUR',
-          headline: '4 RUNS • FOUR!',
+          title: 'FOUR! 4',
           subtitle: `${sName} pierces the gap for FOUR!`
-        };
-      } else if (isWide || isNoBall || isBye || isLegBye) {
-        next.lastEvent = {
-          id: Date.now(),
-          type: 'EXTRA',
-          headline: isWide ? `WIDE (+${totalRunsAdded})` : isNoBall ? `NO BALL (+${totalRunsAdded})` : `${ballLabel.toUpperCase()}`,
-          subtitle: `${bwName} to ${sName}`
         };
       } else if (runs === 0) {
         next.lastEvent = {
           id: Date.now(),
           type: 'DOT',
-          headline: '0 • DOT BALL',
-          subtitle: `${bwName} beats ${sName}`
+          title: 'DOT BALL • 0',
+          subtitle: `Tight delivery by ${bwName}`
         };
       } else {
         next.lastEvent = {
           id: Date.now(),
-          type: 'RUNS',
-          headline: `${runs} RUN${runs > 1 ? 'S' : ''}!`,
-          subtitle: `${sName} takes ${runs} off ${bwName}`
+          type: String(runs),
+          title: runs === 1 ? '1 RUN' : `${runs} RUNS`,
+          subtitle: `${sName} rotates strike cleanly`
         };
       }
 
@@ -2922,8 +3147,8 @@ function GcettsTournamentApp() {
           inn.striker = inn.nonStriker;
           inn.nonStriker = tmp;
         }
-        // Clear current bowler after 6 legal balls so next bowler is selected manually
         inn.bowler = '';
+        overCompleted = true;
       }
 
       const maxBalls = (next.oversLimit || 8) * 6;
@@ -2956,6 +3181,11 @@ function GcettsTournamentApp() {
 
       return next;
     });
+
+    if (overCompleted) {
+      setBowlerInput('');
+      showToast('Over complete! Please choose the next bowler from the dropdown.', 'info');
+    }
   };
 
   const handleUndoLastBall = () => {
@@ -2980,7 +3210,7 @@ function GcettsTournamentApp() {
       return next;
     });
     setScorecardInningsIdx(1);
-    showToast('2nd Innings is LIVE! Select opening batters & bowler.', 'success');
+    showToast('2nd Innings is LIVE! Pick opening batters & bowler from dropdown.', 'success');
   };
 
   const handleFinishAndArchiveMatch = () => {
@@ -3001,6 +3231,33 @@ function GcettsTournamentApp() {
       return exists ? prev.map((m) => (m.id === archived.id ? archived : m)) : [archived, ...prev];
     });
     showToast('Match completed & Points Table updated!', 'success');
+  };
+
+  const handleResetCurrentMatchOnly = () => {
+    const t1Id = match.team1Id || currentInnings.battingTeamId || 'A';
+    const t2Id = match.team2Id || currentInnings.bowlingTeamId || 'B';
+    const tossWin = match.tossWinnerId || t1Id;
+    const tossDec = match.tossDecision || 'bat';
+    const firstBat = tossDec === 'bat' ? tossWin : tossWin === t1Id ? t2Id : t1Id;
+    const firstBowl = firstBat === t1Id ? t2Id : t1Id;
+
+    const fresh = createInitialMatch(firstBat, firstBowl, match.oversLimit || 8);
+    fresh.title = match.title || 'Match 1 • GCETTS 8-Over League';
+    fresh.team1Id = t1Id;
+    fresh.team2Id = t2Id;
+    fresh.tossWinnerId = tossWin;
+    fresh.tossDecision = tossDec;
+
+    setMatch(fresh);
+    setHistory([]);
+    setPlayerAwards({});
+    setScorecardInningsIdx(0);
+    setStrikerInput('');
+    setNonStrikerInput('');
+    setBowlerInput('');
+    setActivePopup(null);
+    setConfirmMatchResetModal(false);
+    showToast('Match, Scorecard & Points Table reset to 0/0!', 'success');
   };
 
   const handleStartNewMatch = (e) => {
@@ -3025,348 +3282,289 @@ function GcettsTournamentApp() {
     fresh.tossDecision = setupTossDecision;
 
     setMatch(fresh);
-    setScorecardInningsIdx(0);
-    setAdminSubTab('scorer');
-    showToast('New match started! Select batters & bowler when play begins.', 'success');
-  };
-
-  const handleResetCurrentMatchOnly = () => {
-    const firstBat = match.innings[0]?.battingTeamId || match.team1Id || 'A';
-    const firstBowl = match.innings[0]?.bowlingTeamId || match.team2Id || 'B';
-    const fresh = createInitialMatch(firstBat, firstBowl, match.oversLimit || 8);
-    fresh.title = match.title || 'Match 1 • GCETTS 8-Over League';
-    fresh.team1Id = match.team1Id || firstBat;
-    fresh.team2Id = match.team2Id || firstBowl;
-    fresh.tossWinnerId = match.tossWinnerId || firstBat;
-    fresh.tossDecision = match.tossDecision || 'bat';
-
-    setMatch(fresh);
     setHistory([]);
     setPlayerAwards({});
     setScorecardInningsIdx(0);
-    setStrikerInput('');
-    setNonStrikerInput('');
-    setBowlerInput('');
-    setConfirmMatchResetModal(false);
-
-    const resetTs = Date.now();
-    lastSyncTimestampRef.current = resetTs;
-    const cleanBundle = {
-      teams,
-      match: fresh,
-      history: [],
-      playerAwards: {},
-      adminPin,
-      customLogoUrl,
-      updatedAt: resetTs
-    };
-    try {
-      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(cleanBundle));
-    } catch (e) {}
-    broadcastStateEverywhere(cleanBundle);
-
-    showToast('Match, Scorecard & Points Table reset to 0! Squads & PIN kept intact.', 'success');
-  };
-
-  const handleExportPdfScoreSheet = () => {
-    const inn1 = match.innings[0];
-    const inn2 = match.innings[1];
-    const bat1 = teams.find((t) => t.id === inn1?.battingTeamId);
-    const bowl1 = teams.find((t) => t.id === inn1?.bowlingTeamId);
-    const bat2 = teams.find((t) => t.id === inn2?.battingTeamId);
-    const bowl2 = teams.find((t) => t.id === inn2?.bowlingTeamId);
-
-    const escapeHtml = (str) =>
-      String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-
-    const renderInningsSection = (inn, batTeam, bowlTeam, label) => {
-      if (!inn) return '';
-      const totalExtras = (inn.extras?.wd || 0) + (inn.extras?.nb || 0) + (inn.extras?.b || 0) + (inn.extras?.lb || 0);
-      const batRows = (inn.battingOrder || []).length
-        ? inn.battingOrder
-            .map((bName) => {
-              const st = inn.batters[bName] || {};
-              return `
-                <tr>
-                  <td><strong>${escapeHtml(bName)}</strong><br/><span style="color:#64748b;font-size:10px;">${escapeHtml(st.dismissal || 'not out')}</span></td>
-                  <td style="text-align:right;font-weight:700;">${st.runs ?? 0}</td>
-                  <td style="text-align:right;">${st.balls ?? 0}</td>
-                  <td style="text-align:right;">${st.fours ?? 0}</td>
-                  <td style="text-align:right;">${st.sixes ?? 0}</td>
-                  <td style="text-align:right;">${calcStrikeRate(st.runs, st.balls)}</td>
-                </tr>`;
-            })
-            .join('')
-        : `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">No batting records yet</td></tr>`;
-
-      const bowlRows = (inn.bowlingOrder || []).length
-        ? inn.bowlingOrder
-            .map((bwName) => {
-              const bw = inn.bowlers[bwName] || {};
-              return `
-                <tr>
-                  <td><strong>${escapeHtml(bwName)}</strong></td>
-                  <td style="text-align:right;">${formatOvers(bw.balls)}</td>
-                  <td style="text-align:right;">${bw.runs ?? 0}</td>
-                  <td style="text-align:right;font-weight:700;">${bw.wickets ?? 0}</td>
-                  <td style="text-align:right;">${bw.dots ?? 0}</td>
-                  <td style="text-align:right;">${calcRunRate(bw.runs, bw.balls)}</td>
-                </tr>`;
-            })
-            .join('')
-        : `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">No bowling records yet</td></tr>`;
-
-      const fowRows = (inn.fow || []).length
-        ? inn.fow
-            .map(
-              (fw) => `
-              <tr>
-                <td style="font-weight:700;">${fw.wicketNum}</td>
-                <td>${escapeHtml(fw.player)}</td>
-                <td style="text-align:right;font-weight:700;">${fw.score}/${fw.wicketNum}</td>
-                <td style="text-align:right;">${escapeHtml(fw.overs)} ov</td>
-              </tr>`
-            )
-            .join('')
-        : `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:8px;">No wickets fallen</td></tr>`;
-
-      return `
-        <div class="innings-block">
-          <div class="innings-header">
-            <span>${escapeHtml(label)}: ${escapeHtml(batTeam?.name || 'Team')} Batting</span>
-            <span>${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)} ov • RR ${calcRunRate(inn.runs, inn.legalBalls)})</span>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th style="text-align:left;">Batter</th>
-                <th style="text-align:right;">R</th>
-                <th style="text-align:right;">B</th>
-                <th style="text-align:right;">4s</th>
-                <th style="text-align:right;">6s</th>
-                <th style="text-align:right;">SR</th>
-              </tr>
-            </thead>
-            <tbody>${batRows}</tbody>
-          </table>
-          <div class="extras-bar">
-            <span>Extras: <strong>${totalExtras}</strong> (wd ${inn.extras?.wd || 0}, nb ${inn.extras?.nb || 0}, b ${inn.extras?.b || 0}, lb ${inn.extras?.lb || 0})</span>
-            <span><strong>Total: ${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)} ov)</strong></span>
-          </div>
-
-          <div class="two-col">
-            <div>
-              <div class="sub-header">Bowling Figures</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th style="text-align:left;">Bowler</th>
-                    <th style="text-align:right;">O</th>
-                    <th style="text-align:right;">R</th>
-                    <th style="text-align:right;">W</th>
-                    <th style="text-align:right;">Dots</th>
-                    <th style="text-align:right;">ECO</th>
-                  </tr>
-                </thead>
-                <tbody>${bowlRows}</tbody>
-              </table>
-            </div>
-            <div>
-              <div class="sub-header">Fall of Wickets</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th style="text-align:left;">Wkt</th>
-                    <th style="text-align:left;">Batter Out</th>
-                    <th style="text-align:right;">Score</th>
-                    <th style="text-align:right;">Over</th>
-                  </tr>
-                </thead>
-                <tbody>${fowRows}</tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      `;
-    };
-
-    const resultSummary =
-      match.resultText ||
-      (match.status === 'live'
-        ? `Match In Progress • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`
-        : match.status === 'innings_break'
-        ? `Innings Break • Target ${match.target || (inn1?.runs || 0) + 1}`
-        : 'Official Tournament Match Record');
-
-    const htmlContent = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(match.title)} - Official Score Sheet</title>
-  <style>
-    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 20px; font-size: 12px; }
-    .doc-header { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
-    .doc-title { font-size: 18px; font-weight: 900; margin: 0; }
-    .doc-sub { font-size: 11px; color: #475569; margin-top: 3px; }
-    .result-banner { background: #ecfdf5; border: 1.5px solid #10b981; color: #065f46; padding: 10px 14px; border-radius: 8px; font-weight: 800; font-size: 13px; margin-bottom: 16px; text-align: center; }
-    .innings-block { border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 18px; overflow: hidden; page-break-inside: avoid; }
-    .innings-header { background: #0f172a; color: #ffffff; padding: 8px 12px; font-weight: 800; display: flex; justify-content: space-between; font-size: 13px; }
-    .sub-header { background: #f1f5f9; color: #0f172a; padding: 6px 10px; font-weight: 800; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; font-size: 11px; text-transform: uppercase; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
-    th { background: #f8fafc; font-size: 10px; text-transform: uppercase; color: #475569; }
-    .extras-bar { background: #f8fafc; padding: 7px 12px; display: flex; justify-content: space-between; font-size: 11px; border-top: 1px solid #cbd5e1; }
-    .two-col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 10px; padding: 8px; background: #ffffff; }
-    .footer-sign { margin-top: 24px; display: flex; justify-content: space-between; font-size: 11px; color: #475569; }
-    @media print { body { margin: 10px; } }
-  </style>
-</head>
-<body>
-  <div class="doc-header">
-    <div>
-      <h1 class="doc-title">GCETTS CRICKET TOURNAMENT • OFFICIAL SCORE SHEET</h1>
-      <div class="doc-sub">Govt. College of Engineering & Textile Technology, Serampore • ${escapeHtml(match.title)} • ${escapeHtml(match.date)} (${match.oversLimit} Overs)</div>
-    </div>
-    <div style="text-align:right;font-size:11px;">
-      <strong>Match ID:</strong> ${escapeHtml(match.id)}<br/>
-      <strong>Status:</strong> ${escapeHtml(match.status.toUpperCase())}
-    </div>
-  </div>
-  <div class="result-banner">MATCH RESULT / STATUS: ${escapeHtml(resultSummary)}</div>
-  ${renderInningsSection(inn1, bat1, bowl1, '1st Innings')}
-  ${renderInningsSection(inn2, bat2, bowl2, '2nd Innings')}
-  <div class="footer-sign">
-    <div>Scorer Signature: _______________________</div>
-    <div>Umpire / Tournament Coordinator: _______________________</div>
-  </div>
-  <script>
-    window.onload = function() {
-      setTimeout(function() { window.print(); }, 250);
-    };
-  </script>
-</body>
-</html>`;
-
-    const printWin = window.open('', '_blank', 'width=920,height=780');
-    if (printWin) {
-      printWin.document.open();
-      printWin.document.write(htmlContent);
-      printWin.document.close();
-      showToast('PDF Score Sheet opened! Choose "Save as PDF" in the print dialog.', 'success');
-    } else {
-      showToast('Pop-up blocked — opening browser print dialog instead.', 'info');
-      window.print();
-    }
+    setAdminSubTab('scorer');
+    showToast('New match started & Points Table reset! Select batters & bowler from dropdown.', 'success');
   };
 
   const handleUpdateTeamName = (teamId, newName) => {
-    setTeamDrafts((prev) => prev.map((t) => (t.id === teamId ? { ...t, name: newName } : t)));
-    setHasUnsavedTeamChanges(true);
-    setTeamSavedBanner('');
+    setTeams((prev) => prev.map((t) => (t.id === teamId ? { ...t, name: newName } : t)));
+    setSquadSavedBanner('');
   };
 
   const handleUpdatePlayerSlot = (teamId, idx, field, value) => {
-    setTeamDrafts((prev) =>
+    setTeams((prev) =>
       prev.map((t) => {
         if (t.id !== teamId) return t;
         const nextPlayers = t.players.map((p, i) => (i === idx ? { ...p, [field]: value } : p));
         return { ...t, players: nextPlayers };
       })
     );
-    setHasUnsavedTeamChanges(true);
-    setTeamSavedBanner('');
+    setSquadSavedBanner('');
+  };
+
+  const handleMovePlayerSlot = (teamId, idx, direction) => {
+    setTeams((prev) =>
+      prev.map((t) => {
+        if (t.id !== teamId) return t;
+        const targetIdx = idx + direction;
+        if (targetIdx < 0 || targetIdx >= t.players.length) return t;
+        const updated = [...t.players];
+        const [moved] = updated.splice(idx, 1);
+        updated.splice(targetIdx, 0, moved);
+        return { ...t, players: updated };
+      })
+    );
+    setSquadSavedBanner('');
   };
 
   const handleAddPlayerSlot = (teamId) => {
-    setTeamDrafts((prev) =>
+    setTeams((prev) =>
       prev.map((t) =>
-        t.id === teamId
-          ? { ...t, players: [...t.players, { name: `PLAYER ${t.players.length + 1}`, stream: 'CSE' }] }
-          : t
+        t.id === teamId ? { ...t, players: [...t.players, { name: `PLAYER ${t.players.length + 1}`, stream: 'CSE' }] } : t
       )
     );
-    setHasUnsavedTeamChanges(true);
-    setTeamSavedBanner('');
+    setSquadSavedBanner('');
   };
 
   const handleRemovePlayerSlot = (teamId, idx) => {
-    setTeamDrafts((prev) =>
+    setTeams((prev) =>
       prev.map((t) =>
         t.id === teamId && t.players.length > 1
           ? { ...t, players: t.players.filter((_, i) => i !== idx) }
           : t
       )
     );
-    setHasUnsavedTeamChanges(true);
-    setTeamSavedBanner('');
+    setSquadSavedBanner('');
   };
 
-  const handleMovePlayerSlot = (teamId, idx, direction) => {
-    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    setTeamDrafts((prev) =>
-      prev.map((t) => {
-        if (t.id !== teamId) return t;
-        if (targetIdx < 0 || targetIdx >= t.players.length) return t;
-        const nextPlayers = [...t.players];
-        const temp = nextPlayers[idx];
-        nextPlayers[idx] = nextPlayers[targetIdx];
-        nextPlayers[targetIdx] = temp;
-        return { ...t, players: nextPlayers };
-      })
-    );
-    setHasUnsavedTeamChanges(true);
-    setTeamSavedBanner('');
-  };
-
-  const handleSaveTeamChanges = () => {
-    const cleanedTeams = teamDrafts.map((t) => ({
+  const handleSaveSquadChangesLive = () => {
+    const nowTs = Date.now();
+    lastSyncTimestampRef.current = nowTs;
+    const cleanedTeams = teams.map((t) => ({
       ...t,
-      name: (t.name || '').trim() || `Team ${t.id}`,
-      players: t.players.map((p, idx) => ({
-        ...p,
-        name: (p.name || '').trim() || `PLAYER ${idx + 1}`,
-        stream: p.stream || t.streamLabel || 'CSE'
-      }))
+      name: t.name.trim() || `Team ${t.id}`,
+      players: t.players
+        .map((p, idx) => ({
+          ...p,
+          name: (p.name || '').trim() || `PLAYER ${idx + 1}`
+        }))
+        .filter((p) => p.name.length > 0)
     }));
 
     setTeams(cleanedTeams);
-    setHasUnsavedTeamChanges(false);
-    const msg = 'Squad changes saved and reflected live across the website!';
-    setTeamSavedBanner(msg);
-    showToast(msg, 'success');
+    const snapshotData = { teams: cleanedTeams, match, history, playerAwards, customLogoUrl };
 
     try {
       localStorage.setItem(
         STATE_STORAGE_KEY,
         JSON.stringify({
-          teams: cleanedTeams,
-          match,
-          history,
-          playerAwards,
+          ...snapshotData,
           adminPin,
-          customLogoUrl,
-          updatedAt: Date.now()
+          updatedAt: nowTs
         })
       );
-    } catch (err) {
-      console.error('Failed saving teams to storage:', err);
-    }
+    } catch (e) {}
 
-    if (viewerConnectionsRef.current.length > 0) {
-      const payload = {
-        type: 'GCETTS_STATE_SYNC',
-        data: { teams: cleanedTeams, match, history, playerAwards, customLogoUrl, updatedAt: Date.now() }
-      };
-      viewerConnectionsRef.current.forEach((conn) => {
-        if (conn && conn.open) {
-          try {
-            conn.send(payload);
-          } catch (e) {}
-        }
-      });
+    broadcastStateEverywhere(snapshotData, nowTs);
+    setSquadSavedBanner('All squad & naming sequence changes saved and reflected live across the website!');
+    showToast('Squad changes saved & synced live!', 'success');
+  };
+
+  // ============================================================================
+  // OFFICIAL PDF SCORE SHEET & MATCH RESULT GENERATOR
+  // ============================================================================
+  const handleDownloadScorecardPdf = () => {
+    const escapeHtml = (str) =>
+      String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const renderInningsHtml = (inn, idx) => {
+      const batTeam = teams.find((t) => t.id === inn.battingTeamId) || teams[0];
+      const bowlTeam = teams.find((t) => t.id === inn.bowlingTeamId) || teams[1];
+      const totalExtras = inn.extras.wd + inn.extras.nb + inn.extras.b + inn.extras.lb;
+      const battedNames = new Set((inn.battingOrder || []).map(normalizePlayerName));
+      const yetToBat = batTeam.players
+        .filter((p) => !battedNames.has(normalizePlayerName(p.name)))
+        .map((p) => p.name);
+
+      const batterRows =
+        (inn.battingOrder || []).length === 0
+          ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">No batting records</td></tr>`
+          : inn.battingOrder
+              .map((bName) => {
+                const st = inn.batters[bName] || {};
+                const isNotOut = !st.isOut;
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(bName)}${isNotOut ? ' *' : ''}</strong><br/><span style="font-size:10px;color:#475569;">${escapeHtml(st.dismissal || 'not out')}</span></td>
+                    <td style="text-align:right;font-weight:700;">${st.runs ?? 0}</td>
+                    <td style="text-align:right;">${st.balls ?? 0}</td>
+                    <td style="text-align:right;">${st.fours ?? 0}</td>
+                    <td style="text-align:right;">${st.sixes ?? 0}</td>
+                    <td style="text-align:right;">${calcStrikeRate(st.runs, st.balls)}</td>
+                  </tr>
+                `;
+              })
+              .join('');
+
+      const fowRows =
+        (inn.fow || []).length === 0
+          ? `<div style="font-size:11px;color:#64748b;">No wickets fell in this innings.</div>`
+          : `
+            <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11px;">
+              <thead>
+                <tr style="background:#f1f5f9;">
+                  <th style="text-align:left;padding:5px 8px;border:1px solid #cbd5e1;">Wkt</th>
+                  <th style="text-align:left;padding:5px 8px;border:1px solid #cbd5e1;">Batter Out</th>
+                  <th style="text-align:right;padding:5px 8px;border:1px solid #cbd5e1;">Score</th>
+                  <th style="text-align:right;padding:5px 8px;border:1px solid #cbd5e1;">Over</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${inn.fow
+                  .map(
+                    (fw) => `
+                  <tr>
+                    <td style="padding:5px 8px;border:1px solid #cbd5e1;font-weight:700;">#${fw.wicketNum}</td>
+                    <td style="padding:5px 8px;border:1px solid #cbd5e1;font-weight:700;">${escapeHtml(fw.player)}</td>
+                    <td style="padding:5px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;">${fw.score}-${fw.wicketNum}</td>
+                    <td style="padding:5px 8px;border:1px solid #cbd5e1;text-align:right;">${escapeHtml(fw.overs)} ov</td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          `;
+
+      const bowlerRows =
+        (inn.bowlingOrder || []).length === 0
+          ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">No bowling records</td></tr>`
+          : inn.bowlingOrder
+              .map((bwName) => {
+                const bw = inn.bowlers[bwName] || {};
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(bwName)}</strong></td>
+                    <td style="text-align:right;">${formatOvers(bw.balls)}</td>
+                    <td style="text-align:right;">${bw.runs ?? 0}</td>
+                    <td style="text-align:right;font-weight:700;">${bw.wickets ?? 0}</td>
+                    <td style="text-align:right;">${bw.dots ?? 0}</td>
+                    <td style="text-align:right;">${calcRunRate(bw.runs, bw.balls)}</td>
+                  </tr>
+                `;
+              })
+              .join('');
+
+      return `
+        <div style="margin-top:18px;border:1px solid #94a3b8;border-radius:8px;overflow:hidden;page-break-inside:avoid;">
+          <div style="background:#1a121d;color:#ffffff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13px;">INNINGS ${idx + 1}: ${escapeHtml(batTeam.name)} Batting</strong>
+            <strong style="font-size:13px;color:#ffb703;">${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)} ov • RR ${calcRunRate(inn.runs, inn.legalBalls)})</strong>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:1px solid #cbd5e1;">
+                <th style="text-align:left;padding:6px 10px;">Batter</th>
+                <th style="text-align:right;padding:6px 8px;">R</th>
+                <th style="text-align:right;padding:6px 8px;">B</th>
+                <th style="text-align:right;padding:6px 8px;">4s</th>
+                <th style="text-align:right;padding:6px 8px;">6s</th>
+                <th style="text-align:right;padding:6px 10px;">SR</th>
+              </tr>
+            </thead>
+            <tbody>${batterRows}</tbody>
+          </table>
+          <div style="background:#f1f5f9;padding:6px 10px;font-size:11px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;">
+            <span><strong>Extras:</strong> ${totalExtras} (wd ${inn.extras.wd}, nb ${inn.extras.nb}, b ${inn.extras.b}, lb ${inn.extras.lb})</span>
+            <span><strong>Total:</strong> ${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)} ov)</span>
+          </div>
+          ${
+            yetToBat.length > 0
+              ? `<div style="padding:6px 10px;font-size:10px;color:#334155;border-top:1px solid #e2e8f0;"><strong>Yet to Bat:</strong> ${escapeHtml(yetToBat.join(', '))}</div>`
+              : ''
+          }
+          <div style="padding:8px 10px;border-top:1px solid #cbd5e1;">
+            <strong style="font-size:11px;color:#be123c;text-transform:uppercase;">Fall of Wickets</strong>
+            ${fowRows}
+          </div>
+          <div style="background:#f8fafc;padding:6px 10px;border-top:1px solid #cbd5e1;font-weight:700;font-size:11px;">
+            ${escapeHtml(bowlTeam.name)} Bowling
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead>
+              <tr style="background:#f1f5f9;border-top:1px solid #cbd5e1;border-bottom:1px solid #cbd5e1;">
+                <th style="text-align:left;padding:6px 10px;">Bowler</th>
+                <th style="text-align:right;padding:6px 8px;">O</th>
+                <th style="text-align:right;padding:6px 8px;">R</th>
+                <th style="text-align:right;padding:6px 8px;">W</th>
+                <th style="text-align:right;padding:6px 8px;">Dots</th>
+                <th style="text-align:right;padding:6px 10px;">ECO</th>
+              </tr>
+            </thead>
+            <tbody>${bowlerRows}</tbody>
+          </table>
+        </div>
+      `;
+    };
+
+    const inn1 = match.innings[0];
+    const inn2 = match.innings[1];
+    const t1 = teams.find((t) => t.id === inn1?.battingTeamId) || teams[0];
+    const t2 = teams.find((t) => t.id === inn2?.battingTeamId) || teams[1];
+    const resultSummary =
+      match.resultText ||
+      (match.status === 'live'
+        ? `Match In Progress • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`
+        : 'Innings Break');
+
+    const htmlDoc = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>GCETTS Official Score Sheet - ${escapeHtml(match.title)}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 20px; }
+    td { padding: 5px 8px; border-bottom: 1px solid #e2e8f0; }
+    @media print { body { margin: 8mm; } }
+  </style>
+</head>
+<body>
+  <div style="border-bottom:2px solid #1a121d;padding-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+    <div>
+      <div style="font-size:18px;font-weight:900;letter-spacing:0.5px;">GCETTS CRICKET TOURNAMENT</div>
+      <div style="font-size:11px;color:#475569;margin-top:2px;">Official Match Score Sheet • ${escapeHtml(match.title)} • ${escapeHtml(match.date)} (${match.oversLimit} Overs)</div>
+    </div>
+    <div style="text-align:right;font-size:12px;">
+      <div><strong>${escapeHtml(t1.name)}:</strong> ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)} ov)</div>
+      <div><strong>${escapeHtml(t2.name)}:</strong> ${inn2.runs}/${inn2.wickets} (${formatOvers(inn2.legalBalls)} ov)</div>
+    </div>
+  </div>
+  <div style="margin-top:12px;padding:10px 14px;background:#fff7ed;border:1px solid #fb8500;border-radius:6px;font-size:13px;font-weight:800;color:#9a3412;">
+    MATCH RESULT: ${escapeHtml(resultSummary)}
+  </div>
+  ${renderInningsHtml(inn1, 0)}
+  ${renderInningsHtml(inn2, 1)}
+  <div style="margin-top:16px;font-size:10px;color:#64748b;text-align:center;">
+    Generated by GCETTS Cricket Tournament Official Live Scorer • ${new Date().toLocaleString('en-IN')}
+  </div>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script>
+</body>
+</html>`;
+
+    const printWindow = window.open('', '_blank', 'width=900,height=750');
+    if (printWindow) {
+      printWindow.document.open();
+      printWindow.document.write(htmlDoc);
+      printWindow.document.close();
+      showToast('PDF Score Sheet opened! Choose "Save as PDF" in the print dialog.', 'success');
+    } else {
+      window.print();
     }
   };
 
@@ -3383,17 +3581,24 @@ function GcettsTournamentApp() {
     reader.readAsDataURL(file);
   };
 
-  // Clickable Player Hyperlink
   const PlayerLink = ({ name, className = '', suffix = '' }) => {
-    if (!name) return <span className="italic text-slate-500">Not assigned</span>;
+    if (!name) return <span className="italic opacity-50">Not assigned</span>;
     return (
       <button
         type="button"
         onClick={() => setSelectedPlayerName(name)}
-        className={`inline-flex items-center gap-1 text-left font-bold text-[#ffb703] underline decoration-[#fb8500]/50 decoration-dotted underline-offset-4 transition hover:text-[#fb8500] hover:decoration-[#ffb703] ${className}`}
+        className={`inline-flex items-center gap-1 text-left font-bold underline decoration-dotted underline-offset-4 transition ${
+          isLightTheme
+            ? 'text-[#9a3412] decoration-[#FFA259] hover:text-[#be123c]'
+            : 'text-[#ffb703] decoration-[#fb8500]/50 hover:text-[#fb8500]'
+        } ${className}`}
       >
         <span className="break-words">{name}</span>
-        {suffix && <span className="text-[#fb8500] no-underline">{suffix}</span>}
+        {suffix && (
+          <span className={`no-underline ${isLightTheme ? 'text-[#be123c]' : 'text-[#fb8500]'}`}>
+            {suffix}
+          </span>
+        )}
       </button>
     );
   };
@@ -3420,26 +3625,24 @@ function GcettsTournamentApp() {
 
     return (
       <div className="space-y-4 sm:space-y-5">
-        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/60 px-3.5 py-2.5 text-xs sm:px-4">
+        <section className="overflow-hidden rounded-2xl border border-[#fb8500]/30 bg-gradient-to-br from-[#241928] via-[#241928] to-[#1a121d] shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#fb8500]/20 bg-[#1a121d]/60 px-3.5 py-2.5 text-xs sm:px-4">
             <div className="flex items-center gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
                   match.status === 'live'
-                    ? 'bg-rose-500/20 text-rose-400 ring-1 ring-rose-500/40'
-                    : match.status === 'innings_break'
-                    ? 'bg-[#ffb703]/20 text-[#ffb703] ring-1 ring-[#ffb703]/40'
-                    : 'bg-[#fb8500]/20 text-[#ffb703] ring-1 ring-[#fb8500]/40'
+                    ? 'bg-[#fb8500]/20 text-[#fb8500] ring-1 ring-[#fb8500]/50'
+                    : 'bg-[#ffb703]/20 text-[#ffb703] ring-1 ring-[#ffb703]/40'
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    match.status === 'live' ? 'animate-pulse bg-rose-400' : 'bg-[#ffb703]'
+                    match.status === 'live' ? 'animate-pulse bg-[#fb8500]' : 'bg-[#ffb703]'
                   }`}
                 />
                 {match.status === 'live' ? 'LIVE' : match.status === 'innings_break' ? 'INNINGS BREAK' : 'COMPLETED'}
               </span>
-              <span className="truncate font-bold text-slate-300">{match.title}</span>
+              <span className="truncate font-bold text-slate-200">{match.title}</span>
             </div>
             <span className="text-[11px] font-semibold text-slate-400">
               {match.oversLimit} Overs • {match.date}
@@ -3450,8 +3653,7 @@ function GcettsTournamentApp() {
             <div className="sm:col-span-7">
               <div className="flex items-center gap-3">
                 <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-slate-950 shadow"
-                  style={{ backgroundColor: battingTeam.color }}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#fb8500] text-sm font-black text-slate-950 shadow"
                 >
                   {battingTeam.shortName}
                 </span>
@@ -3471,7 +3673,7 @@ function GcettsTournamentApp() {
               </div>
 
               {match.resultText ? (
-                <div className="mt-3 inline-flex rounded-xl border border-[#ffb703]/40 bg-[#fb8500]/15 px-3 py-1.5 text-xs font-black text-[#ffb703]">
+                <div className="mt-3 inline-flex rounded-xl border border-[#ffb703]/50 bg-[#fb8500]/20 px-3 py-1.5 text-xs font-black text-[#ffb703]">
                   🏆 {match.resultText}
                 </div>
               ) : runsNeeded !== null ? (
@@ -3488,19 +3690,19 @@ function GcettsTournamentApp() {
 
             <div className="space-y-2.5 sm:col-span-5">
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 p-2.5 text-center">
                   <div className="text-[10px] font-bold uppercase text-slate-400">CRR</div>
-                  <div className="text-lg font-black text-[#ffb703]">{crr}</div>
+                  <div className="text-lg font-black text-[#fb8500]">{crr}</div>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 p-2.5 text-center">
                   <div className="text-[10px] font-bold uppercase text-slate-400">
                     {rrr ? 'REQ RATE' : 'EXTRAS'}
                   </div>
-                  <div className="text-lg font-black text-[#fb8500]">{rrr || totalExtras}</div>
+                  <div className="text-lg font-black text-[#ffb703]">{rrr || totalExtras}</div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+              <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 p-2.5">
                 <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   <span>This Over (Over {Math.floor(currentInnings.legalBalls / 6) + 1})</span>
                   {currentInnings.currentOverBalls.length === 0 && (
@@ -3516,14 +3718,12 @@ function GcettsTournamentApp() {
                         key={i}
                         className={`flex h-7 min-w-[28px] items-center justify-center rounded-full px-1.5 text-[11px] font-black ${
                           b.includes('W') && !b.includes('Wd')
-                            ? 'bg-rose-500 text-white'
+                            ? 'bg-rose-600 text-white'
                             : b === '6'
                             ? 'bg-[#ffb703] text-slate-950'
                             : b === '4'
                             ? 'bg-[#fb8500] text-slate-950'
-                            : b.includes('Wd') || b.includes('Nb')
-                            ? 'bg-[#ffb703]/25 text-[#ffb703] ring-1 ring-[#ffb703]/50'
-                            : 'bg-slate-800 text-slate-200'
+                            : 'bg-[#3b2a3f] text-slate-200'
                         }`}
                       >
                         {b}
@@ -3540,48 +3740,45 @@ function GcettsTournamentApp() {
           striker={currentInnings.striker}
           nonStriker={currentInnings.nonStriker}
           bowler={currentInnings.bowler}
-          strikerStats={strikerStats}
-          nonStrikerStats={nonStrikerStats}
-          bowlerStats={{
-            ...(bowlerStats || {}),
-            bowlersCount: (currentInnings.bowlingOrder || []).length
-          }}
-          scoreSummary={`${currentInnings.runs}/${currentInnings.wickets}`}
-          oversSummary={`${formatOvers(currentInnings.legalBalls)} / ${match.oversLimit} ov`}
-          battingColor={battingTeam.color}
-          bowlingColor={bowlingTeam.color}
           activePopup={activePopup}
           battingTeamName={battingTeam.name}
           bowlingTeamName={bowlingTeam.name}
+          isFullScreen={isStadiumFullScreen}
+          onToggleFullScreen={() => setIsStadiumFullScreen((prev) => !prev)}
+          scoreRuns={currentInnings.runs}
+          scoreWickets={currentInnings.wickets}
+          scoreOvers={formatOvers(currentInnings.legalBalls)}
+          oversLimit={match.oversLimit || 8}
+          bowlersUsedCount={(currentInnings.bowlingOrder || []).length}
           isLightTheme={isLightTheme}
         />
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
+          <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-3.5 sm:p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
+              <h3 className="text-xs font-black uppercase tracking-wider text-[#fb8500]">
                 At The Crease
               </h3>
               <span className="text-[11px] font-semibold text-slate-400">Extras: {totalExtras}</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+                <thead className="border-b border-[#fb8500]/20 text-[10px] uppercase text-slate-400">
                   <tr>
                     <th className="pb-2 pr-2">Batter</th>
-                    <th className="pb-2 px-1.5 text-right">R</th>
-                    <th className="pb-2 px-1.5 text-right">B</th>
-                    <th className="pb-2 px-1.5 text-right">4s</th>
-                    <th className="pb-2 px-1.5 text-right">6s</th>
+                    <th className="px-1.5 pb-2 text-right">R</th>
+                    <th className="px-1.5 pb-2 text-right">B</th>
+                    <th className="px-1.5 pb-2 text-right">4s</th>
+                    <th className="px-1.5 pb-2 text-right">6s</th>
                     <th className="pb-2 pl-1.5 text-right">SR</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-[#fb8500]/15">
                   {[
                     { name: currentInnings.striker, stats: strikerStats, isStriker: true },
                     { name: currentInnings.nonStriker, stats: nonStrikerStats, isStriker: false }
                   ].map((row, idx) => (
-                    <tr key={idx} className={row.isStriker ? 'bg-[#3b2a3f]/50' : ''}>
+                    <tr key={idx} className={row.isStriker ? 'bg-[#fb8500]/10' : ''}>
                       <td className="py-3 pr-2">
                         <PlayerLink name={row.name} suffix={row.isStriker ? '★' : ''} />
                       </td>
@@ -3591,10 +3788,10 @@ function GcettsTournamentApp() {
                       <td className="px-1.5 py-3 text-right font-mono text-slate-300">
                         {row.stats?.balls ?? 0}
                       </td>
-                      <td className="px-1.5 py-3 text-right font-mono text-[#ffb703]">
+                      <td className="px-1.5 py-3 text-right font-mono text-[#fb8500]">
                         {row.stats?.fours ?? 0}
                       </td>
-                      <td className="px-1.5 py-3 text-right font-mono text-[#fb8500]">
+                      <td className="px-1.5 py-3 text-right font-mono text-[#ffb703]">
                         {row.stats?.sixes ?? 0}
                       </td>
                       <td className="py-3 pl-1.5 text-right font-mono text-slate-300">
@@ -3608,9 +3805,9 @@ function GcettsTournamentApp() {
           </div>
 
           <div className="space-y-4">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
+            <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-3.5 sm:p-4">
               <div className="mb-2.5 flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-[#fb8500]">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
                   Current Bowler
                 </h3>
                 <span className="text-[11px] font-semibold text-slate-400">{bowlingTeam.name}</span>
@@ -3619,23 +3816,23 @@ function GcettsTournamentApp() {
                 <PlayerLink name={currentInnings.bowler} />
               </div>
               <div className="grid grid-cols-5 gap-1.5 text-center font-mono text-xs">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 py-2">
                   <div className="text-[10px] text-slate-400">O</div>
                   <div className="mt-0.5 font-black text-white">{formatOvers(bowlerStats?.balls)}</div>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 py-2">
                   <div className="text-[10px] text-slate-400">DOT</div>
                   <div className="mt-0.5 font-black text-slate-200">{bowlerStats?.dots ?? 0}</div>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 py-2">
                   <div className="text-[10px] text-slate-400">R</div>
                   <div className="mt-0.5 font-black text-slate-200">{bowlerStats?.runs ?? 0}</div>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 py-2">
                   <div className="text-[10px] text-slate-400">W</div>
                   <div className="mt-0.5 font-black text-[#fb8500]">{bowlerStats?.wickets ?? 0}</div>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 py-2">
+                <div className="rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/80 py-2">
                   <div className="text-[10px] text-slate-400">EC</div>
                   <div className="mt-0.5 font-black text-[#ffb703]">
                     {calcRunRate(bowlerStats?.runs, bowlerStats?.balls)}
@@ -3644,8 +3841,8 @@ function GcettsTournamentApp() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-              <h3 className="mb-2.5 text-xs font-black uppercase tracking-wider text-[#ffb703]">
+            <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-3.5 sm:p-4">
+              <h3 className="mb-2.5 text-xs font-black uppercase tracking-wider text-[#fb8500]">
                 Live Ball-by-Ball Commentary
               </h3>
               <div className="max-h-48 space-y-2 overflow-y-auto pr-1 text-xs">
@@ -3653,7 +3850,7 @@ function GcettsTournamentApp() {
                   <p className="py-4 text-center text-slate-500">No deliveries bowled yet.</p>
                 ) : (
                   currentInnings.commentary.map((c) => (
-                    <div key={c.id} className="flex items-start gap-2.5 rounded-xl bg-slate-950/70 p-2.5">
+                    <div key={c.id} className="flex items-start gap-2.5 rounded-xl bg-[#1a121d]/70 p-2.5">
                       <span className="shrink-0 rounded bg-[#3b2a3f] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#ffb703]">
                         {c.over}
                       </span>
@@ -3683,7 +3880,7 @@ function GcettsTournamentApp() {
 
     return (
       <div className="space-y-4 sm:space-y-5">
-        <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
           <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
             {match.innings.map((inningObj, idx) => {
               const tObj = teams.find((t) => t.id === inningObj.battingTeamId);
@@ -3695,7 +3892,7 @@ function GcettsTournamentApp() {
                   className={`rounded-xl px-4 py-2.5 text-xs font-black transition ${
                     scorecardInningsIdx === idx
                       ? 'bg-[#fb8500] text-slate-950 shadow'
-                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:text-white'
+                      : 'border border-[#fb8500]/30 bg-[#1a121d] text-slate-300 hover:text-white'
                   }`}
                 >
                   {tObj?.name || `Innings ${idx + 1}`} — {inningObj.runs}/{inningObj.wickets} (
@@ -3708,15 +3905,8 @@ function GcettsTournamentApp() {
           <div className="no-print flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleExportPdfScoreSheet}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#fb8500] px-3.5 py-2.5 text-xs font-black text-slate-950 shadow transition hover:bg-[#ffb703] sm:flex-none"
-            >
-              <PrinterIcon className="h-4 w-4" /> Download PDF Score Sheet
-            </button>
-            <button
-              type="button"
               onClick={() => handleCopyShareLink('scorecard-top', publicScorecardLink, 'Public Scorecard Link')}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3.5 py-2.5 text-xs font-bold text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#fb8500]/40 bg-[#fb8500]/15 px-3.5 py-2.5 text-xs font-bold text-[#ffb703] transition hover:bg-[#fb8500]/25 sm:flex-none"
             >
               {copiedKey === 'scorecard-top' ? (
                 <>
@@ -3728,31 +3918,22 @@ function GcettsTournamentApp() {
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={handleDownloadScorecardPdf}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#ffb703] px-3.5 py-2.5 text-xs font-black text-slate-950 shadow transition hover:bg-[#fb8500]"
+            >
+              <FileDownIcon className="h-4 w-4" /> Download PDF Score Sheet
+            </button>
           </div>
         </div>
 
-        {/* MATCH RESULT / STATUS BANNER ON SCORECARD */}
-        <div className="rounded-2xl border border-[#fb8500]/35 bg-gradient-to-r from-[#3b2a3f] via-slate-900 to-slate-900 px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-black uppercase tracking-wider text-[#ffb703]">
-              {match.title} • {match.date}
-            </span>
-            <span className="font-black text-white">
-              {match.resultText
-                ? `🏆 ${match.resultText}`
-                : match.status === 'innings_break'
-                ? `Target: ${match.target} runs`
-                : `Live • ${battingTeam.name} ${currentInnings.runs}/${currentInnings.wickets} (${formatOvers(currentInnings.legalBalls)} ov)`}
-            </span>
-          </div>
+        <div className="no-print rounded-xl border border-[#fb8500]/30 bg-[#fb8500]/10 px-3.5 py-2.5 text-xs text-[#ffb703]">
+          💡 <strong>Tap any player name</strong> to view their animated profile card, total runs, 4s, 6s, wickets taken & match-by-match stats.
         </div>
 
-        <div className="no-print rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f]/60 px-3.5 py-2.5 text-xs text-[#ffb703]">
-          💡 <strong>Tap any player name</strong> to view their animated character, per-match runs, wickets, 4s, 6s & awards.
-        </div>
-
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+        <div className="overflow-hidden rounded-2xl border border-[#fb8500]/25 bg-[#241928]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#fb8500]/20 bg-[#1a121d]/70 px-4 py-3">
             <h3 className="text-sm font-black text-white">{batTeam.name} Batting</h3>
             <span className="text-xs font-bold text-[#ffb703]">
               {inn.runs}/{inn.wickets} ({formatOvers(inn.legalBalls)} ov • RR {calcRunRate(inn.runs, inn.legalBalls)})
@@ -3760,7 +3941,7 @@ function GcettsTournamentApp() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[440px] text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/40 text-[10px] uppercase text-slate-400">
+              <thead className="border-b border-[#fb8500]/20 bg-[#1a121d]/40 text-[10px] uppercase text-slate-400">
                 <tr>
                   <th className="px-3.5 py-2.5">Batter</th>
                   <th className="px-2 py-2.5 text-right">R</th>
@@ -3770,7 +3951,7 @@ function GcettsTournamentApp() {
                   <th className="px-3.5 py-2.5 text-right">SR</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-[#fb8500]/15">
                 {inn.battingOrder.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="px-4 py-6 text-center text-slate-500">
@@ -3782,7 +3963,7 @@ function GcettsTournamentApp() {
                     const st = inn.batters[bName];
                     const isStriker = inn.striker === bName && !st?.isOut;
                     return (
-                      <tr key={bName} className="hover:bg-slate-800/40">
+                      <tr key={bName} className="hover:bg-[#3b2a3f]/40">
                         <td className="px-3.5 py-3">
                           <PlayerLink name={bName} suffix={isStriker ? '*' : ''} />
                           <div className="mt-0.5 text-[11px] text-slate-400">
@@ -3793,8 +3974,8 @@ function GcettsTournamentApp() {
                           {st?.runs ?? 0}
                         </td>
                         <td className="px-2 py-3 text-right font-mono text-slate-300">{st?.balls ?? 0}</td>
-                        <td className="px-2 py-3 text-right font-mono text-[#ffb703]">{st?.fours ?? 0}</td>
-                        <td className="px-2 py-3 text-right font-mono text-[#fb8500]">{st?.sixes ?? 0}</td>
+                        <td className="px-2 py-3 text-right font-mono text-[#fb8500]">{st?.fours ?? 0}</td>
+                        <td className="px-2 py-3 text-right font-mono text-[#ffb703]">{st?.sixes ?? 0}</td>
                         <td className="px-3.5 py-3 text-right font-mono text-slate-300">
                           {calcStrikeRate(st?.runs, st?.balls)}
                         </td>
@@ -3805,7 +3986,7 @@ function GcettsTournamentApp() {
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#fb8500]/20 bg-[#1a121d]/60 px-4 py-3 text-xs">
             <span className="text-slate-400">
               Extras: <strong className="text-white">{totalExtras}</strong> (wd {inn.extras.wd}, nb {inn.extras.nb}, b {inn.extras.b}, lb {inn.extras.lb})
             </span>
@@ -3815,7 +3996,7 @@ function GcettsTournamentApp() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
+        <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-3.5 sm:p-4">
           <h4 className="mb-2.5 text-xs font-black uppercase tracking-wider text-slate-400">
             Yet To Bat — {batTeam.name} ({yetToBat.length})
           </h4>
@@ -3823,7 +4004,7 @@ function GcettsTournamentApp() {
             {yetToBat.map((p) => (
               <span
                 key={p.name}
-                className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs"
+                className="rounded-xl border border-[#fb8500]/25 bg-[#1a121d] px-3 py-1.5 text-xs"
               >
                 <PlayerLink name={p.name} />
                 <span className="ml-1.5 text-[10px] text-slate-500">({p.stream})</span>
@@ -3832,63 +4013,55 @@ function GcettsTournamentApp() {
           </div>
         </div>
 
-        {/* CREX-STYLE FALL OF WICKETS COLUMN TABLE */}
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/70 px-4 py-3">
-            <h4 className="text-xs font-black uppercase tracking-wider text-rose-400">
-              Fall of Wickets
-            </h4>
-            <span className="text-[11px] font-bold text-slate-400">
-              {inn.fow.length} Wicket{inn.fow.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[360px] text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/40 text-[10px] uppercase text-slate-400">
-                <tr>
-                  <th className="px-3.5 py-2.5">Wkt</th>
-                  <th className="px-2 py-2.5">Batter Out</th>
-                  <th className="px-2 py-2.5 text-right">Score</th>
-                  <th className="px-3.5 py-2.5 text-right">Over</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {inn.fow.length === 0 ? (
+        {/* FALL OF WICKETS COLUMNAR TABLE */}
+        {inn.fow.length > 0 && (
+          <div className="overflow-hidden rounded-2xl border border-[#fb8500]/30 bg-[#241928]">
+            <div className="flex items-center justify-between border-b border-[#fb8500]/20 bg-[#1a121d]/70 px-4 py-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-[#fb8500]">
+                Fall of Wickets
+              </h4>
+              <span className="text-[11px] font-bold text-slate-400">{inn.fow.length} Wicket{inn.fow.length > 1 ? 's' : ''}</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[340px] text-left text-xs">
+                <thead className="border-b border-[#fb8500]/20 bg-[#1a121d]/40 text-[10px] uppercase text-slate-400">
                   <tr>
-                    <td colSpan="4" className="px-4 py-5 text-center text-slate-500">
-                      No wickets have fallen in this innings yet.
-                    </td>
+                    <th className="px-3.5 py-2.5">Wkt</th>
+                    <th className="px-2.5 py-2.5">Batter Out</th>
+                    <th className="px-2.5 py-2.5 text-right">Score</th>
+                    <th className="px-3.5 py-2.5 text-right">Over</th>
                   </tr>
-                ) : (
-                  inn.fow.map((fw) => (
-                    <tr key={fw.wicketNum} className="hover:bg-slate-800/40">
-                      <td className="px-3.5 py-2.5 font-mono font-black text-rose-400">
+                </thead>
+                <tbody className="divide-y divide-[#fb8500]/15">
+                  {inn.fow.map((fw) => (
+                    <tr key={fw.wicketNum} className="hover:bg-[#3b2a3f]/40">
+                      <td className="px-3.5 py-2.5 font-mono font-black text-[#fb8500]">
                         #{fw.wicketNum}
                       </td>
-                      <td className="px-2 py-2.5">
+                      <td className="px-2.5 py-2.5">
                         <PlayerLink name={fw.player} className="text-xs" />
                       </td>
-                      <td className="px-2 py-2.5 text-right font-mono font-black text-white">
+                      <td className="px-2.5 py-2.5 text-right font-mono font-black text-white">
                         {fw.score}-{fw.wicketNum}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono text-slate-300">
+                      <td className="px-3.5 py-2.5 text-right font-mono text-[#ffb703]">
                         {fw.overs} ov
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <div className="border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+        <div className="overflow-hidden rounded-2xl border border-[#fb8500]/25 bg-[#241928]">
+          <div className="border-b border-[#fb8500]/20 bg-[#1a121d]/70 px-4 py-3">
             <h3 className="text-sm font-black text-white">{bowlTeam.name} Bowling</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[420px] text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/40 text-[10px] uppercase text-slate-400">
+              <thead className="border-b border-[#fb8500]/20 bg-[#1a121d]/40 text-[10px] uppercase text-slate-400">
                 <tr>
                   <th className="px-3.5 py-2.5">Bowler</th>
                   <th className="px-2 py-2.5 text-right">O</th>
@@ -3898,7 +4071,7 @@ function GcettsTournamentApp() {
                   <th className="px-3.5 py-2.5 text-right">ECO</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-[#fb8500]/15">
                 {inn.bowlingOrder.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="px-4 py-6 text-center text-slate-500">
@@ -3909,7 +4082,7 @@ function GcettsTournamentApp() {
                   inn.bowlingOrder.map((bwName) => {
                     const bw = inn.bowlers[bwName];
                     return (
-                      <tr key={bwName} className="hover:bg-slate-800/40">
+                      <tr key={bwName} className="hover:bg-[#3b2a3f]/40">
                         <td className="px-3.5 py-3">
                           <PlayerLink name={bwName} />
                         </td>
@@ -3941,8 +4114,8 @@ function GcettsTournamentApp() {
   // ============================================================================
   const renderTeamsPage = () => (
     <div className="space-y-5">
-      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+      <div className="overflow-hidden rounded-2xl border border-[#fb8500]/25 bg-[#241928]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#fb8500]/20 bg-[#1a121d]/70 px-4 py-3">
           <h2 className="flex items-center gap-2 text-sm font-black text-white">
             <TrophyIcon className="h-4 w-4 text-[#ffb703]" />
             GCETTS Points Table
@@ -3951,7 +4124,7 @@ function GcettsTournamentApp() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[420px] text-left text-xs">
-            <thead className="border-b border-slate-800 bg-slate-950/40 text-[10px] uppercase text-slate-400">
+            <thead className="border-b border-[#fb8500]/20 bg-[#1a121d]/40 text-[10px] uppercase text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5">#</th>
                 <th className="px-2 py-2.5">Team</th>
@@ -3963,9 +4136,9 @@ function GcettsTournamentApp() {
                 <th className="px-3.5 py-2.5 text-right">PTS</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-[#fb8500]/15">
               {pointsTable.map((row, idx) => (
-                <tr key={row.id} className="hover:bg-slate-800/40">
+                <tr key={row.id} className="hover:bg-[#3b2a3f]/40">
                   <td className="px-3.5 py-3 font-black text-slate-400">{idx + 1}</td>
                   <td className="px-2 py-3">
                     <div className="flex items-center gap-2">
@@ -3974,13 +4147,13 @@ function GcettsTournamentApp() {
                     </div>
                   </td>
                   <td className="px-2 py-3 text-center font-mono text-slate-300">{row.played}</td>
-                  <td className="px-2 py-3 text-center font-mono text-[#ffb703]">{row.won}</td>
+                  <td className="px-2 py-3 text-center font-mono text-[#fb8500]">{row.won}</td>
                   <td className="px-2 py-3 text-center font-mono text-rose-400">{row.lost}</td>
                   <td className="px-2 py-3 text-center font-mono text-slate-400">{row.tied}</td>
                   <td className="px-2 py-3 text-right font-mono text-slate-300">
                     {row.nrr >= 0 ? `+${row.nrr.toFixed(2)}` : row.nrr.toFixed(2)}
                   </td>
-                  <td className="px-3.5 py-3 text-right font-mono text-sm font-black text-[#fb8500]">
+                  <td className="px-3.5 py-3 text-right font-mono text-sm font-black text-[#ffb703]">
                     {row.points}
                   </td>
                 </tr>
@@ -3992,15 +4165,14 @@ function GcettsTournamentApp() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {teams.map((team) => (
-          <div key={team.id} className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+          <div key={team.id} className="overflow-hidden rounded-2xl border border-[#fb8500]/25 bg-[#241928]">
             <div
-              className="flex items-center justify-between border-b border-slate-800 px-4 py-3"
-              style={{ background: `linear-gradient(90deg, ${team.color}28, transparent)` }}
+              className="flex items-center justify-between border-b border-[#fb8500]/20 px-4 py-3"
+              style={{ background: 'linear-gradient(90deg, rgba(251,133,0,0.2), transparent)' }}
             >
               <div className="flex items-center gap-2.5">
                 <span
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-black text-slate-950"
-                  style={{ backgroundColor: team.color }}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fb8500] text-xs font-black text-slate-950"
                 >
                   {team.id}
                 </span>
@@ -4013,11 +4185,11 @@ function GcettsTournamentApp() {
               </div>
             </div>
 
-            <div className="divide-y divide-slate-800/60 p-2">
+            <div className="divide-y divide-[#fb8500]/15 p-2">
               {team.players.map((player, idx) => (
                 <div
                   key={`${team.id}-${idx}`}
-                  className="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs hover:bg-slate-800/40"
+                  className="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs hover:bg-[#3b2a3f]/40"
                 >
                   <div className="flex items-center gap-2.5">
                     <span className="w-5 font-mono text-[11px] font-bold text-slate-500">
@@ -4025,7 +4197,7 @@ function GcettsTournamentApp() {
                     </span>
                     <PlayerLink name={player.name} />
                   </div>
-                  <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
+                  <span className="shrink-0 rounded bg-[#3b2a3f] px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                     {player.stream}
                   </span>
                 </div>
@@ -4036,7 +4208,7 @@ function GcettsTournamentApp() {
       </div>
 
       {history.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+        <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
           <h3 className="mb-3 text-xs font-black uppercase tracking-wider text-slate-400">
             Completed Match Results ({history.length})
           </h3>
@@ -4047,7 +4219,7 @@ function GcettsTournamentApp() {
               return (
                 <div
                   key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/70 p-3 text-xs"
                 >
                   <div>
                     <div className="font-bold text-white">{m.title}</div>
@@ -4056,7 +4228,7 @@ function GcettsTournamentApp() {
                       {t2?.name}: {m.innings[1]?.runs}/{m.innings[1]?.wickets} ({formatOvers(m.innings[1]?.legalBalls)})
                     </div>
                   </div>
-                  <span className="rounded-full bg-[#3b2a3f] px-3 py-1 font-black text-[#ffb703]">
+                  <span className="rounded-full bg-[#fb8500]/20 px-3 py-1 font-black text-[#ffb703]">
                     {m.resultText}
                   </span>
                 </div>
@@ -4069,13 +4241,13 @@ function GcettsTournamentApp() {
   );
 
   // ============================================================================
-  // PAGE 4: ADMIN PANEL (6-DIGIT PIN PROTECTED WITH DROPDOWN & SAVE CHANGES)
+  // PAGE 4: ADMIN PANEL (6-DIGIT PIN PROTECTED)
   // ============================================================================
   const renderAdminPage = () => {
     if (!isAdminUnlocked) {
       return (
-        <div className="mx-auto max-w-md rounded-3xl border border-[#fb8500]/35 bg-slate-900 p-6 text-center shadow-2xl sm:p-8">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#3b2a3f] text-[#ffb703] ring-1 ring-[#fb8500]/50">
+        <div className="mx-auto max-w-md rounded-3xl border border-[#fb8500]/30 bg-[#241928] p-6 text-center shadow-2xl sm:p-8">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#fb8500]/20 text-[#fb8500] ring-1 ring-[#fb8500]/40">
             <LockIcon className="h-7 w-7" />
           </div>
           <h2 className="mt-4 text-xl font-black text-white">GCETTS Admin Access</h2>
@@ -4095,14 +4267,14 @@ function GcettsTournamentApp() {
                 onChange={(e) => handlePinChange(idx, e.target.value)}
                 onKeyDown={(e) => handlePinKeyDown(idx, e)}
                 aria-label={`PIN digit ${idx + 1}`}
-                className="h-12 w-10 rounded-xl border border-slate-700 bg-slate-950 text-center text-lg font-black text-[#ffb703] outline-none focus:border-[#fb8500] focus:ring-2 focus:ring-[#fb8500]/30 sm:h-14 sm:w-12"
+                className="h-12 w-10 rounded-xl border border-[#fb8500]/40 bg-[#1a121d] text-center text-lg font-black text-[#ffb703] outline-none focus:border-[#fb8500] focus:ring-2 focus:ring-[#fb8500]/30 sm:h-14 sm:w-12"
               />
             ))}
           </div>
 
           {pinError && <p className="mt-3 text-xs font-bold text-rose-400">{pinError}</p>}
 
-          <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-[11px] text-slate-400">
+          <div className="mt-5 rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/70 p-3 text-[11px] text-slate-400">
             Protected by your 6-digit Admin PIN saved on this device.
             <div className="mt-2">
               {!forgotPinConfirm ? (
@@ -4114,7 +4286,7 @@ function GcettsTournamentApp() {
                   Forgot PIN? Reset on this device
                 </button>
               ) : (
-                <div className="mt-2 rounded-lg border border-[#ffb703]/40 bg-[#3b2a3f]/60 p-2.5 text-center">
+                <div className="mt-2 rounded-lg border border-[#ffb703]/40 bg-[#ffb703]/10 p-2.5 text-center">
                   <p className="text-[11px] font-bold text-[#ffb703]">
                     Reset device PIN back to default (123456)?
                   </p>
@@ -4122,14 +4294,14 @@ function GcettsTournamentApp() {
                     <button
                       type="button"
                       onClick={handleResetPinToDefault}
-                      className="rounded-lg bg-[#fb8500] px-3 py-1 text-[11px] font-black text-slate-950"
+                      className="rounded-lg bg-[#ffb703] px-3 py-1 text-[11px] font-black text-slate-950"
                     >
                       Yes, Reset PIN
                     </button>
                     <button
                       type="button"
                       onClick={() => setForgotPinConfirm(false)}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold text-slate-300"
+                      className="rounded-lg border border-slate-700 bg-[#241928] px-3 py-1 text-[11px] font-bold text-slate-300"
                     >
                       Cancel
                     </button>
@@ -4142,29 +4314,31 @@ function GcettsTournamentApp() {
       );
     }
 
-    const editTeam = teamDrafts.find((t) => t.id === selectedEditTeamId) || teamDrafts[0];
-    const dismissedBatterSet = new Set(
+    const editTeam = teams.find((t) => t.id === selectedEditTeamId) || teams[0];
+
+    const outBatterSet = new Set(
       Object.entries(currentInnings.batters || {})
-        .filter(([, stats]) => Boolean(stats?.isOut))
+        .filter(([, st]) => st?.isOut)
         .map(([name]) => normalizePlayerName(name))
     );
-    const battingSquadList = battingTeam.players
-      .map((p) => ({
-        name: p.name,
-        isOut: dismissedBatterSet.has(normalizePlayerName(p.name))
-      }))
-      .filter((item) => Boolean(item.name));
-    const strikerOptions = battingSquadList.filter(
-      (item) => !nonStrikerInput || normalizePlayerName(item.name) !== normalizePlayerName(nonStrikerInput)
+
+    const isPlayerOut = (name) => outBatterSet.has(normalizePlayerName(name));
+
+    const battingSquadNames = battingTeam.players
+      .map((p) => p.name)
+      .filter((name) => !isPlayerOut(name));
+
+    const strikerOptions = battingSquadNames.filter(
+      (name) => !nonStrikerInput || normalizePlayerName(name) !== normalizePlayerName(nonStrikerInput)
     );
-    const nonStrikerOptions = battingSquadList.filter(
-      (item) => !strikerInput || normalizePlayerName(item.name) !== normalizePlayerName(strikerInput)
+    const nonStrikerOptions = battingSquadNames.filter(
+      (name) => !strikerInput || normalizePlayerName(name) !== normalizePlayerName(strikerInput)
     );
-    const bowlingSquadNames = bowlingTeam.players.map((p) => p.name).filter(Boolean);
+    const bowlingSquadNames = bowlingTeam.players.map((p) => p.name);
 
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-2.5">
           <div className="flex flex-wrap gap-1.5">
             {[
               { id: 'scorer', label: 'Live Scorer', icon: ZapIcon },
@@ -4182,7 +4356,7 @@ function GcettsTournamentApp() {
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition ${
                     adminSubTab === tab.id
                       ? 'bg-[#fb8500] text-slate-950 shadow'
-                      : 'bg-slate-950/70 text-slate-300 hover:bg-[#3b2a3f] hover:text-white'
+                      : 'bg-[#1a121d]/70 text-slate-300 hover:bg-[#3b2a3f] hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -4206,9 +4380,9 @@ function GcettsTournamentApp() {
 
         {adminSubTab === 'scorer' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/35 bg-slate-900 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/40 bg-[#241928] p-4">
               <div>
-                <div className="text-[11px] font-bold uppercase text-[#ffb703]">
+                <div className="text-[11px] font-bold uppercase text-[#fb8500]">
                   {battingTeam.name} Batting • {match.currentInningsIndex === 0 ? '1st Innings' : '2nd Innings'}
                 </div>
                 <div className="mt-0.5 text-2xl font-black text-white">
@@ -4250,22 +4424,22 @@ function GcettsTournamentApp() {
                 <button
                   type="button"
                   onClick={() => setConfirmMatchResetModal(true)}
-                  className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-black text-rose-300 hover:bg-rose-500/25"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
                 >
-                  Reset Whole Match
+                  <RotateCcwIcon className="h-3.5 w-3.5" /> Reset Whole Match
                 </button>
               </div>
             </div>
 
-            <form onSubmit={handleApplyCreasePlayers} className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <form onSubmit={handleApplyCreasePlayers} className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#fb8500]">
                   On-The-Fly Active Players (Select from Dropdown)
                 </h3>
                 <button
                   type="button"
                   onClick={handleSwapStrike}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-[#fb8500] hover:text-slate-950"
                 >
                   <SwapIcon className="h-3.5 w-3.5" /> Swap Strike
                 </button>
@@ -4279,31 +4453,28 @@ function GcettsTournamentApp() {
                   <select
                     value={strikerInput}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      if (val && dismissedBatterSet.has(normalizePlayerName(val))) {
-                        showToast(`${val} is already OUT and cannot bat again!`, 'error');
-                        return;
-                      }
-                      setStrikerInput(val);
-                      if (val && normalizePlayerName(val) === normalizePlayerName(nonStrikerInput)) {
+                      const chosen = e.target.value;
+                      setStrikerInput(chosen);
+                      if (chosen && normalizePlayerName(chosen) === normalizePlayerName(nonStrikerInput)) {
                         setNonStrikerInput('');
                       }
                     }}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                    className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                   >
                     <option value="">-- Select Striker --</option>
                     {strikerInput &&
-                      !dismissedBatterSet.has(normalizePlayerName(strikerInput)) &&
-                      !strikerOptions.some((o) => o.name === strikerInput) && (
-                        <option value={strikerInput}>{strikerInput} (Custom)</option>
+                      !isPlayerOut(strikerInput) &&
+                      !strikerOptions.some((n) => normalizePlayerName(n) === normalizePlayerName(strikerInput)) && (
+                        <option value={strikerInput}>{strikerInput}</option>
                       )}
-                    {strikerOptions.map((item, idx) => (
-                      <option key={`${item.name}-${idx}`} value={item.name} disabled={item.isOut}>
-                        {idx + 1}. {item.name} {item.isOut ? '(OUT)' : ''}
+                    {strikerOptions.map((pName, idx) => (
+                      <option key={`${pName}-${idx}`} value={pName}>
+                        {idx + 1}. {pName}
                       </option>
                     ))}
                   </select>
                 </div>
+
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-400">
                     Non-Striker ({battingTeam.name})
@@ -4311,50 +4482,44 @@ function GcettsTournamentApp() {
                   <select
                     value={nonStrikerInput}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      if (val && dismissedBatterSet.has(normalizePlayerName(val))) {
-                        showToast(`${val} is already OUT and cannot bat again!`, 'error');
-                        return;
-                      }
-                      setNonStrikerInput(val);
-                      if (val && normalizePlayerName(val) === normalizePlayerName(strikerInput)) {
+                      const chosen = e.target.value;
+                      setNonStrikerInput(chosen);
+                      if (chosen && normalizePlayerName(chosen) === normalizePlayerName(strikerInput)) {
                         setStrikerInput('');
                       }
                     }}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                    className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                   >
                     <option value="">-- Select Non-Striker --</option>
                     {nonStrikerInput &&
-                      !dismissedBatterSet.has(normalizePlayerName(nonStrikerInput)) &&
-                      !nonStrikerOptions.some((o) => o.name === nonStrikerInput) && (
-                        <option value={nonStrikerInput}>{nonStrikerInput} (Custom)</option>
+                      !isPlayerOut(nonStrikerInput) &&
+                      !nonStrikerOptions.some((n) => normalizePlayerName(n) === normalizePlayerName(nonStrikerInput)) && (
+                        <option value={nonStrikerInput}>{nonStrikerInput}</option>
                       )}
-                    {nonStrikerOptions.map((item, idx) => (
-                      <option key={`${item.name}-${idx}`} value={item.name} disabled={item.isOut}>
-                        {idx + 1}. {item.name} {item.isOut ? '(OUT)' : ''}
+                    {nonStrikerOptions.map((pName, idx) => (
+                      <option key={`${pName}-${idx}`} value={pName}>
+                        {idx + 1}. {pName}
                       </option>
                     ))}
                   </select>
                 </div>
+
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-400">
                     Current Bowler ({bowlingTeam.name}) *
-                    {!bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0 && (
-                      <span className="ml-1.5 text-[#ffb703]">(Over complete — select next bowler)</span>
-                    )}
                   </label>
                   <select
                     value={bowlerInput}
                     onChange={(e) => setBowlerInput(e.target.value)}
-                    className={`w-full rounded-xl border bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500] ${
+                    className={`w-full rounded-xl border px-3 py-2.5 text-xs font-bold text-white outline-none ${
                       !bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0
-                        ? 'border-[#ffb703] ring-1 ring-[#ffb703]/40'
-                        : 'border-slate-700'
+                        ? 'border-[#ffb703] bg-[#3b2a3f]/60 ring-2 ring-[#ffb703]/40'
+                        : 'border-[#fb8500]/35 bg-[#1a121d] focus:border-[#ffb703]'
                     }`}
                   >
-                    <option value="">-- Select Bowler --</option>
+                    <option value="">-- Select Next Bowler --</option>
                     {bowlerInput && !bowlingSquadNames.includes(bowlerInput) && (
-                      <option value={bowlerInput}>{bowlerInput} (Custom)</option>
+                      <option value={bowlerInput}>{bowlerInput}</option>
                     )}
                     {bowlingSquadNames.map((pName, idx) => (
                       <option key={`${pName}-${idx}`} value={pName}>
@@ -4362,6 +4527,11 @@ function GcettsTournamentApp() {
                       </option>
                     ))}
                   </select>
+                  {!bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0 && (
+                    <div className="mt-1 text-[10px] font-bold text-[#ffb703]">
+                      Over completed! Select the bowler for Over {Math.floor(currentInnings.legalBalls / 6) + 1}.
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -4373,7 +4543,7 @@ function GcettsTournamentApp() {
               </button>
             </form>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
                   Ball-by-Ball Scoring Controls
@@ -4381,7 +4551,7 @@ function GcettsTournamentApp() {
                 <button
                   type="button"
                   onClick={handleUndoLastBall}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-[#fb8500] hover:text-slate-950"
                 >
                   <UndoIcon className="h-3.5 w-3.5" /> Undo Ball
                 </button>
@@ -4398,7 +4568,7 @@ function GcettsTournamentApp() {
                         ? 'bg-[#ffb703] text-slate-950 shadow-lg shadow-[#ffb703]/20 hover:bg-[#fb8500]'
                         : r === 4
                         ? 'bg-[#fb8500] text-slate-950 shadow-lg shadow-[#fb8500]/20 hover:bg-[#ffb703]'
-                        : 'border border-slate-700 bg-slate-950 text-white hover:bg-[#3b2a3f]'
+                        : 'border border-[#fb8500]/30 bg-[#1a121d] text-white hover:bg-[#3b2a3f]'
                     }`}
                   >
                     {r === 0 ? 'DOT' : r}
@@ -4424,14 +4594,14 @@ function GcettsTournamentApp() {
                 <button
                   type="button"
                   onClick={() => recordBall({ runs: 1, extraType: 'b' })}
-                  className="min-h-[46px] rounded-xl border border-slate-700 bg-slate-800 text-xs font-black text-slate-200 hover:bg-slate-700"
+                  className="min-h-[46px] rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f]/70 text-xs font-black text-slate-200 hover:bg-[#3b2a3f]"
                 >
                   BYE (+1)
                 </button>
                 <button
                   type="button"
                   onClick={() => recordBall({ runs: 1, extraType: 'lb' })}
-                  className="min-h-[46px] rounded-xl border border-slate-700 bg-slate-800 text-xs font-black text-slate-200 hover:bg-slate-700"
+                  className="min-h-[46px] rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f]/70 text-xs font-black text-slate-200 hover:bg-[#3b2a3f]"
                 >
                   LEG BYE (+1)
                 </button>
@@ -4448,15 +4618,39 @@ function GcettsTournamentApp() {
         )}
 
         {adminSubTab === 'setup' && (
-          <form onSubmit={handleStartNewMatch} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
-            <h3 className="text-sm font-black text-white">Start New GCETTS Match</h3>
+          <form onSubmit={handleStartNewMatch} className="space-y-4 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-black text-white">Start New GCETTS Match</h3>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dec2 = createDec2CompletedMatch();
+                    setMatch(dec2);
+                    setHistory([dec2]);
+                    setScorecardInningsIdx(1);
+                    showToast('Official Team A vs Team C (2026-12-02) scorecard loaded!', 'success');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3 py-1.5 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
+                >
+                  Load Dec 2 Scorecard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmMatchResetModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+                >
+                  <RotateCcwIcon className="h-3.5 w-3.5" /> Reset Current Match
+                </button>
+              </div>
+            </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-bold text-slate-400">Match Title</label>
                 <input
                   value={setupTitle}
                   onChange={(e) => setSetupTitle(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                 />
               </div>
 
@@ -4468,7 +4662,7 @@ function GcettsTournamentApp() {
                     setSetupTeam1(e.target.value);
                     setSetupTossWinner(e.target.value);
                   }}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none"
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none"
                 >
                   {teams.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -4483,7 +4677,7 @@ function GcettsTournamentApp() {
                 <select
                   value={setupTeam2}
                   onChange={(e) => setSetupTeam2(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none"
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none"
                 >
                   {teams.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -4498,7 +4692,7 @@ function GcettsTournamentApp() {
                 <select
                   value={setupTossWinner}
                   onChange={(e) => setSetupTossWinner(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none"
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none"
                 >
                   {[setupTeam1, setupTeam2].map((id) => {
                     const t = teams.find((item) => item.id === id);
@@ -4517,7 +4711,7 @@ function GcettsTournamentApp() {
                   <select
                     value={setupTossDecision}
                     onChange={(e) => setSetupTossDecision(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none"
+                    className="flex-1 rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none"
                   >
                     <option value="bat">Elected to Bat</option>
                     <option value="bowl">Elected to Bowl</option>
@@ -4528,7 +4722,7 @@ function GcettsTournamentApp() {
                     max="20"
                     value={setupOvers}
                     onChange={(e) => setSetupOvers(e.target.value)}
-                    className="w-20 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-center text-xs font-black text-[#ffb703] outline-none"
+                    className="w-20 rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-center text-xs font-black text-[#ffb703] outline-none"
                   />
                 </div>
               </div>
@@ -4544,10 +4738,10 @@ function GcettsTournamentApp() {
         )}
 
         {adminSubTab === 'teams' && (
-          <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+          <div className="space-y-4 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
-                {teamDrafts.map((t) => (
+                {teams.map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -4555,7 +4749,7 @@ function GcettsTournamentApp() {
                     className={`rounded-xl px-3.5 py-2 text-xs font-black ${
                       selectedEditTeamId === t.id
                         ? 'bg-[#fb8500] text-slate-950'
-                        : 'border border-slate-700 bg-slate-950 text-slate-300'
+                        : 'border border-[#fb8500]/30 bg-[#1a121d] text-slate-300'
                     }`}
                   >
                     {t.name}
@@ -4565,11 +4759,8 @@ function GcettsTournamentApp() {
               <button
                 type="button"
                 onClick={() => {
-                  const freshOfficial = cloneOfficialTeams();
-                  setTeamDrafts(freshOfficial);
-                  setTeams(freshOfficial);
-                  setHasUnsavedTeamChanges(false);
-                  setTeamSavedBanner('Official GCETTS Teams A-E lists loaded and live!');
+                  setTeams(cloneOfficialTeams());
+                  setSquadSavedBanner('');
                   showToast('Official GCETTS Teams A-E lists restored!', 'success');
                 }}
                 className="rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
@@ -4578,43 +4769,12 @@ function GcettsTournamentApp() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/30 bg-slate-950/75 p-3">
-              <div className="text-xs">
-                {hasUnsavedTeamChanges ? (
-                  <span className="font-bold text-[#ffb703]">
-                    ● You have unsaved changes in naming sequence, players, or squad list.
-                  </span>
-                ) : (
-                  <span className="font-semibold text-slate-400">
-                    All squad names, sequence & additions are synced live.
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveTeamChanges}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black transition ${
-                  hasUnsavedTeamChanges
-                    ? 'bg-[#ffb703] text-slate-950 shadow-lg shadow-[#ffb703]/25 hover:bg-[#fb8500]'
-                    : 'bg-[#fb8500] text-slate-950 hover:bg-[#ffb703]'
-                }`}
-              >
-                <CheckIcon className="h-3.5 w-3.5" /> Save Changes (Go Live)
-              </button>
-            </div>
-
-            {teamSavedBanner && (
-              <div className="rounded-xl border border-[#ffb703]/50 bg-[#3b2a3f] px-3.5 py-2.5 text-xs font-black text-[#ffb703]">
-                ✅ {teamSavedBanner}
-              </div>
-            )}
-
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-400">Team Display Name</label>
               <input
                 value={editTeam.name}
                 onChange={(e) => handleUpdateTeamName(editTeam.id, e.target.value)}
-                className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                className="w-full max-w-sm rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
               />
             </div>
 
@@ -4622,22 +4782,22 @@ function GcettsTournamentApp() {
               {editTeam.players.map((p, idx) => (
                 <div key={idx} className="flex items-center gap-1.5 sm:gap-2">
                   <span className="w-6 text-right font-mono text-xs text-slate-500">{idx + 1}.</span>
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex shrink-0 flex-col gap-0.5">
                     <button
                       type="button"
                       disabled={idx === 0}
-                      onClick={() => handleMovePlayerSlot(editTeam.id, idx, 'up')}
-                      className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] font-black text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                      title="Move up in sequence"
+                      onClick={() => handleMovePlayerSlot(editTeam.id, idx, -1)}
+                      title="Move up in batting/squad order"
+                      className="rounded border border-[#fb8500]/30 bg-[#1a121d] px-1.5 py-0.5 text-[9px] font-black text-slate-300 hover:bg-[#3b2a3f] disabled:opacity-30"
                     >
                       ▲
                     </button>
                     <button
                       type="button"
                       disabled={idx === editTeam.players.length - 1}
-                      onClick={() => handleMovePlayerSlot(editTeam.id, idx, 'down')}
-                      className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] font-black text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                      title="Move down in sequence"
+                      onClick={() => handleMovePlayerSlot(editTeam.id, idx, 1)}
+                      title="Move down in batting/squad order"
+                      className="rounded border border-[#fb8500]/30 bg-[#1a121d] px-1.5 py-0.5 text-[9px] font-black text-slate-300 hover:bg-[#3b2a3f] disabled:opacity-30"
                     >
                       ▼
                     </button>
@@ -4645,12 +4805,12 @@ function GcettsTournamentApp() {
                   <input
                     value={p.name}
                     onChange={(e) => handleUpdatePlayerSlot(editTeam.id, idx, 'name', e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                    className="min-w-0 flex-1 rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
                   />
                   <select
                     value={p.stream}
                     onChange={(e) => handleUpdatePlayerSlot(editTeam.id, idx, 'stream', e.target.value)}
-                    className="w-20 rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-bold text-slate-200 outline-none"
+                    className="w-20 rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-2 py-2 text-xs font-bold text-slate-200 outline-none"
                   >
                     <option value="CSE">CSE</option>
                     <option value="IT">IT</option>
@@ -4669,37 +4829,44 @@ function GcettsTournamentApp() {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#fb8500]/20 pt-4">
               <button
                 type="button"
                 onClick={() => handleAddPlayerSlot(editTeam.id)}
-                className="rounded-xl border border-[#fb8500]/40 bg-[#3b2a3f] px-4 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
+                className="rounded-xl border border-[#fb8500]/40 bg-[#3b2a3f] px-4 py-2.5 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
               >
                 + Add Player Slot
               </button>
 
               <button
                 type="button"
-                onClick={handleSaveTeamChanges}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#fb8500] px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-[#fb8500]/20 hover:bg-[#ffb703]"
+                onClick={handleSaveSquadChangesLive}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#fb8500] px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-[#fb8500]/20 transition hover:bg-[#ffb703]"
               >
-                <CheckIcon className="h-4 w-4" /> Save Changes & Reflect Live
+                <CheckIcon className="h-4 w-4" />
+                Save Changes & Reflect Live
               </button>
             </div>
+
+            {squadSavedBanner && (
+              <div className="rounded-xl border border-[#ffb703]/45 bg-[#3b2a3f] px-3.5 py-2.5 text-xs font-black text-[#ffb703]">
+                ✅ {squadSavedBanner}
+              </div>
+            )}
           </div>
         )}
 
         {adminSubTab === 'links' && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-[#fb8500]/35 bg-gradient-to-br from-[#3b2a3f] via-slate-900 to-slate-900 p-4 sm:p-5">
+            <div className="rounded-2xl border border-[#fb8500]/35 bg-gradient-to-br from-[#fb8500]/15 via-[#241928] to-[#241928] p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="flex items-center gap-2 text-sm font-black text-white">
-                    <WifiIcon className="h-4 w-4 text-[#ffb703]" />
-                    Automatic Multi-Device Live Sync
+                    <WifiIcon className="h-4 w-4 text-[#fb8500]" />
+                    Automatic Multi-Device Live Score Sync
                   </h3>
                   <p className="mt-1 text-xs text-slate-300">
-                    All devices opening your site automatically join the live tournament channel so scores, fours, sixes, and wickets update across phones in real time. Keep this scorer tab open while scoring.
+                    All phones opening your website connect automatically to the live room (<code className="text-[#ffb703]">{MASTER_LIVE_PEER_ID}</code>) so scores update in real time without extra link parameters.
                   </p>
                 </div>
                 <button
@@ -4707,15 +4874,27 @@ function GcettsTournamentApp() {
                   onClick={startLiveBroadcast}
                   className="rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#ffb703]"
                 >
-                  {peerStatus === 'broadcasting' ? 'Broadcast Active ✓' : 'Sync / Claim Live Host'}
+                  {peerStatus === 'broadcasting' ? 'Sync / Claim Live Host' : 'Re-Sync Live Channel'}
                 </button>
               </div>
-              <div className="mt-3 rounded-xl border border-[#fb8500]/40 bg-slate-950/90 px-3 py-2 text-xs text-[#ffb703]">
-                Status: <strong className="uppercase text-white">{peerStatus}</strong> • Channel: <code className="font-mono text-white">{livePeerId}</code> • Connected devices: <strong>{connectedViewersCount}</strong>
+              <div className="mt-3 rounded-xl border border-[#fb8500]/35 bg-[#1a121d]/90 px-3 py-2 text-xs text-[#ffb703]">
+                {peerStatus === 'broadcasting' ? (
+                  <>
+                    ✅ <strong>Master Live Broadcaster Active!</strong> Channel: <code className="font-mono font-bold text-white">{livePeerId}</code> • Viewers online: <strong>{connectedViewersCount}</strong>
+                  </>
+                ) : peerStatus === 'connected' ? (
+                  <>
+                    ✅ <strong>Connected to Live Relay Mesh!</strong> Your score updates automatically relay to all devices.
+                  </>
+                ) : (
+                  <>
+                    🔄 <strong>Connecting to Live Sync Network...</strong> Make sure both devices are online.
+                  </>
+                )}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+            <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4 sm:p-5">
               <h3 className="text-sm font-black text-white">Hosted Website URL</h3>
               <p className="mt-1 text-xs text-slate-400">
                 Your Vercel / hosted URL is detected automatically (or paste your custom domain below).
@@ -4724,7 +4903,7 @@ function GcettsTournamentApp() {
                 value={shareBaseUrl}
                 onChange={(e) => setShareBaseUrl(e.target.value)}
                 placeholder="https://gcetts-cricket.vercel.app"
-                className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-[#ffb703] outline-none focus:border-[#fb8500]"
+                className="mt-3 w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3.5 py-2.5 font-mono text-xs text-[#ffb703] outline-none focus:border-[#fb8500]"
               />
             </div>
 
@@ -4751,10 +4930,10 @@ function GcettsTournamentApp() {
                 previewTab: null
               }
             ].map((item) => (
-              <div key={item.key} className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+              <div key={item.key} className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4 sm:p-5">
                 <h4 className="text-sm font-black text-white">{item.title}</h4>
                 <p className="mt-1 text-xs text-slate-400">{item.desc}</p>
-                <div className="mt-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 font-mono text-[11px] text-[#ffb703]">
+                <div className="mt-3 overflow-x-auto rounded-xl border border-[#fb8500]/25 bg-[#1a121d] px-3 py-2.5 font-mono text-[11px] text-[#ffb703]">
                   {item.url}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -4778,7 +4957,7 @@ function GcettsTournamentApp() {
                     <button
                       type="button"
                       onClick={() => openPublicPreview(item.previewTab)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb8500]/30 bg-[#1a121d] px-3.5 py-2 text-xs font-bold text-slate-200 hover:bg-[#3b2a3f]"
                     >
                       <EyeIcon className="h-3.5 w-3.5" /> Test Public View
                     </button>
@@ -4793,11 +4972,11 @@ function GcettsTournamentApp() {
           <div className="space-y-4">
             <form
               onSubmit={handleSaveNewAdminPin}
-              className="rounded-2xl border border-[#fb8500]/35 bg-slate-900 p-4 sm:p-5"
+              className="rounded-2xl border border-[#fb8500]/35 bg-[#241928] p-4 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-black text-white">Change 6-Digit Admin PIN</h3>
-                <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 font-mono text-[11px] font-bold text-[#ffb703]">
+                <span className="rounded-full border border-[#fb8500]/35 bg-[#1a121d] px-3 py-1 font-mono text-[11px] font-bold text-[#ffb703]">
                   Active PIN: {adminPin}
                 </span>
               </div>
@@ -4821,7 +5000,7 @@ function GcettsTournamentApp() {
                       setPinUpdateBanner('');
                     }}
                     placeholder="Enter 6 digits"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-[#fb8500]"
+                    className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-[#fb8500]"
                   />
                 </div>
                 <div>
@@ -4839,7 +5018,7 @@ function GcettsTournamentApp() {
                       setPinUpdateBanner('');
                     }}
                     placeholder="Re-enter 6 digits"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-[#fb8500]"
+                    className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3.5 py-2.5 font-mono text-sm tracking-widest text-white outline-none focus:border-[#fb8500]"
                   />
                 </div>
               </div>
@@ -4864,13 +5043,13 @@ function GcettsTournamentApp() {
               </button>
             </form>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+            <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4 sm:p-5">
               <h3 className="text-sm font-black text-white">Official College Crest / Custom Logo</h3>
               <p className="mt-1 text-xs text-slate-400">
-                The GCETTS Serampore crest is active in the top-left corner. You may also upload a custom image or paste a URL.
+                The GCETTS crest is active in the top-left corner. You may also upload a custom image or paste a URL.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2.5">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-700">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#fb8500]/35 bg-[#3b2a3f] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#fb8500] hover:text-slate-950">
                   <UploadIcon className="h-4 w-4" /> Upload Image
                   <input type="file" accept="image/*" onChange={handleLogoFileUpload} className="hidden" />
                 </label>
@@ -4878,7 +5057,7 @@ function GcettsTournamentApp() {
                   value={logoUrlDraft}
                   onChange={(e) => setLogoUrlDraft(e.target.value)}
                   placeholder="Or paste logo URL..."
-                  className="min-w-[200px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none"
+                  className="min-w-[200px] flex-1 rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2 text-xs text-white outline-none"
                 />
                 <button
                   type="button"
@@ -4898,7 +5077,7 @@ function GcettsTournamentApp() {
                       setLogoUrlDraft('');
                       showToast('Restored official GCETTS crest.', 'info');
                     }}
-                    className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-bold text-slate-300"
+                    className="rounded-xl border border-[#fb8500]/30 bg-[#1a121d] px-3.5 py-2 text-xs font-bold text-slate-300"
                   >
                     Restore Crest
                   </button>
@@ -4945,8 +5124,10 @@ function GcettsTournamentApp() {
 
   return (
     <div
-      className={`min-h-screen w-full overflow-x-hidden font-sans selection:bg-[#fb8500]/30 ${
-        isLightTheme ? 'gcetts-light-theme bg-[#f6f1f7] text-[#3b2a3f]' : 'bg-[#1a121d] text-slate-100'
+      className={`min-h-screen w-full overflow-x-hidden font-sans transition-colors duration-200 ${
+        isLightTheme
+          ? 'gcetts-light-theme bg-[#FFEDB9] text-[#241610] selection:bg-[#FF7E7E]/40'
+          : 'bg-[#1a121d] text-slate-100 selection:bg-[#fb8500]/30'
       }`}
     >
       <style>{`
@@ -4974,13 +5155,13 @@ function GcettsTournamentApp() {
           100% { transform: translate(275px, -145px) scale(0.8); opacity: 0; }
         }
         @keyframes gcettsPopIn {
-          0% { transform: scale(0.65) translateY(18px); opacity: 0; }
-          60% { transform: scale(1.04) translateY(-2px); opacity: 1; }
+          0% { transform: scale(0.7) translateY(14px); opacity: 0; }
+          65% { transform: scale(1.03) translateY(-2px); opacity: 1; }
           100% { transform: scale(1) translateY(0px); opacity: 1; }
         }
-        @keyframes gcettsPopupBar {
-          0% { transform: translateX(0%); }
-          100% { transform: translateX(-100%); }
+        @keyframes gcettsToastBar {
+          0% { width: 100%; }
+          100% { width: 0%; }
         }
         @keyframes gcettsBailsFly {
           0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
@@ -5003,67 +5184,134 @@ function GcettsTournamentApp() {
           0%, 100% { transform: translateY(0px) scale(1); }
           50% { transform: translateY(-10px) scale(1.03); }
         }
-        @keyframes crexSubtlePop {
-          0% { transform: translateY(5px) scale(0.92); opacity: 0.25; }
-          55% { transform: translateY(-2px) scale(1.04); opacity: 1; }
-          100% { transform: translateY(0px) scale(1); opacity: 1; }
+        @keyframes crexSubtleFloat {
+          0% { transform: translateY(6px) scale(0.92); opacity: 0; }
+          20% { transform: translateY(0px) scale(1); opacity: 1; }
+          85% { transform: translateY(0px) scale(1); opacity: 1; }
+          100% { transform: translateY(-4px) scale(0.95); opacity: 0; }
         }
+
         .gcetts-bat-swing { animation: gcettsBatSwing 0.85s ease-in-out infinite; transform-origin: 400px 206px; }
         .gcetts-bowl-arm { animation: gcettsBowlArm 1.15s ease-in-out infinite; transform-origin: 416px 256px; }
         .gcetts-crowd-cheer { animation: gcettsCrowdBounce 0.45s ease-in-out infinite; }
         .gcetts-ball-four { animation: gcettsBallArcFour 1.2s ease-out infinite; }
         .gcetts-ball-six { animation: gcettsBallArcSix 1.3s ease-out infinite; }
-        .gcetts-pop-banner { animation: gcettsPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        .gcetts-popup-bar { animation: gcettsPopupBar 1.8s linear forwards; }
+        .gcetts-pop-banner { animation: gcettsPopIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        .gcetts-toast-progress { animation: gcettsToastBar 2.2s linear forwards; }
         .gcetts-bails-fly { animation: gcettsBailsFly 0.8s ease-out infinite; }
+
         .crex-float { animation: crexCharFloat 2.4s ease-in-out infinite; }
         .crex-bat-anim { animation: crexBatHit 1.2s ease-in-out infinite; transform-origin: 112px 116px; }
         .crex-bowl-anim { animation: crexBowlSpin 1.1s linear infinite; transform-origin: 114px 104px; }
         .crex-celebrate-anim { animation: crexCelebrateJump 0.85s ease-in-out infinite; }
-        .crex-subtle-pop { animation: crexSubtlePop 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        .gcetts-light-theme .bg-slate-950,
-        .gcetts-light-theme .bg-\\[\\#1a121d\\] { background-color: #f6f1f7 !important; }
-        .gcetts-light-theme .bg-slate-950\\/95,
-        .gcetts-light-theme .bg-slate-950\\/90 { background-color: rgba(246, 241, 247, 0.96) !important; }
-        .gcetts-light-theme .bg-slate-950\\/85,
-        .gcetts-light-theme .bg-slate-950\\/80,
-        .gcetts-light-theme .bg-slate-950\\/75,
-        .gcetts-light-theme .bg-slate-950\\/70,
-        .gcetts-light-theme .bg-slate-950\\/60,
-        .gcetts-light-theme .bg-slate-950\\/40 { background-color: #efe6f2 !important; }
-        .gcetts-light-theme .bg-slate-900,
-        .gcetts-light-theme .bg-slate-900\\/95,
-        .gcetts-light-theme .bg-slate-900\\/90 { background-color: #ffffff !important; }
-        .gcetts-light-theme .bg-slate-800,
-        .gcetts-light-theme .bg-slate-800\\/90 { background-color: #e9dce9 !important; }
-        .gcetts-light-theme .border-slate-800,
-        .gcetts-light-theme .border-slate-800\\/90,
-        .gcetts-light-theme .border-slate-800\\/80,
-        .gcetts-light-theme .border-slate-800\\/70,
-        .gcetts-light-theme .border-slate-700 { border-color: rgba(59, 42, 63, 0.24) !important; }
+        .crex-subtle-pop { animation: crexSubtleFloat 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+        /* LIGHT MODE PALETTE (#FFEDB9, #FFCB56, #FFA259, #FF7E7E) + HIGH CONTRAST */
+        .gcetts-light-theme section,
+        .gcetts-light-theme .bg-\\[\\#241928\\] {
+          background-color: #fff6db !important;
+          background-image: none !important;
+          border-color: #FFA259 !important;
+          color: #241610 !important;
+        }
+        .gcetts-light-theme .bg-\\[\\#1a121d\\],
+        .gcetts-light-theme .bg-\\[\\#1a121d\\]\\/95,
+        .gcetts-light-theme .bg-\\[\\#1a121d\\]\\/90,
+        .gcetts-light-theme .bg-\\[\\#1a121d\\]\\/80,
+        .gcetts-light-theme .bg-\\[\\#1a121d\\]\\/70,
+        .gcetts-light-theme .bg-\\[\\#1a121d\\]\\/60,
+        .gcetts-light-theme .bg-\\[\\#1a121d\\]\\/40 {
+          background-color: #FFEDB9 !important;
+          border-color: #FFA259 !important;
+          color: #241610 !important;
+        }
+        .gcetts-light-theme .bg-\\[\\#3b2a3f\\],
+        .gcetts-light-theme .bg-\\[\\#3b2a3f\\]\\/80,
+        .gcetts-light-theme .bg-\\[\\#3b2a3f\\]\\/70,
+        .gcetts-light-theme .bg-\\[\\#3b2a3f\\]\\/50 {
+          background-color: #FFCB56 !important;
+          border-color: #FFA259 !important;
+          color: #241610 !important;
+        }
+        .gcetts-light-theme .bg-\\[\\#fb8500\\]\\/20,
+        .gcetts-light-theme .bg-\\[\\#fb8500\\]\\/15,
+        .gcetts-light-theme .bg-\\[\\#fb8500\\]\\/10,
+        .gcetts-light-theme .bg-\\[\\#ffb703\\]\\/20,
+        .gcetts-light-theme .bg-\\[\\#ffb703\\]\\/15 {
+          background-color: #FFCB56 !important;
+          border-color: #FFA259 !important;
+          color: #241610 !important;
+        }
+        .gcetts-light-theme .bg-\\[\\#fb8500\\] {
+          background-color: #FFA259 !important;
+          color: #241610 !important;
+        }
+        .gcetts-light-theme .bg-\\[\\#ffb703\\] {
+          background-color: #FFCB56 !important;
+          color: #241610 !important;
+        }
+        .gcetts-light-theme .bg-rose-600 {
+          background-color: #FF7E7E !important;
+          color: #241610 !important;
+        }
         .gcetts-light-theme .text-white,
         .gcetts-light-theme .text-slate-100,
-        .gcetts-light-theme .text-slate-200 { color: #3b2a3f !important; }
+        .gcetts-light-theme .text-slate-200 {
+          color: #241610 !important;
+        }
         .gcetts-light-theme .text-slate-300,
-        .gcetts-light-theme .text-slate-400 { color: #5b4461 !important; }
-        .gcetts-light-theme .text-\\[\\#ffb703\\] { color: #3b2a3f !important; }
+        .gcetts-light-theme .text-slate-400,
+        .gcetts-light-theme .text-slate-500 {
+          color: #6b4228 !important;
+        }
+        .gcetts-light-theme .text-\\[\\#fb8500\\] {
+          color: #9a3412 !important;
+        }
+        .gcetts-light-theme .text-\\[\\#ffb703\\] {
+          color: #7c2d12 !important;
+        }
+        .gcetts-light-theme .border-\\[\\#fb8500\\]\\/30,
+        .gcetts-light-theme .border-\\[\\#fb8500\\]\\/25,
+        .gcetts-light-theme .border-\\[\\#fb8500\\]\\/20,
+        .gcetts-light-theme .border-\\[\\#fb8500\\]\\/15,
+        .gcetts-light-theme .border-\\[\\#fb8500\\]\\/40,
+        .gcetts-light-theme .border-\\[\\#ffb703\\]\\/40,
+        .gcetts-light-theme .border-\\[\\#ffb703\\]\\/30,
+        .gcetts-light-theme .border-\\[\\#3b2a3f\\] {
+          border-color: #FFA259 !important;
+        }
         .gcetts-light-theme input,
-        .gcetts-light-theme select { background-color: #ffffff !important; color: #3b2a3f !important; }
-        @media print {
-          .no-print { display: none !important; }
-          body { background: #ffffff !important; color: #000000 !important; }
+        .gcetts-light-theme select {
+          background-color: #ffffff !important;
+          color: #241610 !important;
+          border-color: #FFA259 !important;
+        }
+        .gcetts-light-theme .hover\\:bg-\\[\\#3b2a3f\\]:hover,
+        .gcetts-light-theme .hover\\:bg-\\[\\#3b2a3f\\]\\/50:hover,
+        .gcetts-light-theme .hover\\:bg-\\[\\#3b2a3f\\]\\/40:hover {
+          background-color: #FFCB56 !important;
         }
       `}</style>
 
       {/* STICKY TOP HEADER + MOBILE-SAFE TOP NAVIGATION BAR */}
-      <header className="no-print sticky top-0 z-40 border-b border-[#fb8500]/30 bg-slate-950/95 backdrop-blur-md">
+      <header
+        className={`no-print sticky top-0 z-40 border-b backdrop-blur-md ${
+          isLightTheme
+            ? 'border-[#FFA259] bg-[#FFEDB9]/95'
+            : 'border-[#fb8500]/25 bg-[#1a121d]/95'
+        }`}
+      >
         {previewingPublicFromAdmin && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#ffb703] px-3 py-1.5 text-[11px] font-black text-slate-950 sm:px-5">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-black sm:px-5 ${
+              isLightTheme ? 'bg-[#FF7E7E] text-[#241610]' : 'bg-[#ffb703] text-slate-950'
+            }`}
+          >
             <span>👁️ PUBLIC SPECTATOR PREVIEW — Admin tab is hidden from viewers</span>
             <button
               type="button"
               onClick={exitPublicPreview}
-              className="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] font-black text-[#ffb703]"
+              className="rounded-lg bg-[#1a121d] px-2.5 py-1 text-[10px] font-black text-[#ffb703]"
             >
               Exit Preview
             </button>
@@ -5078,7 +5326,11 @@ function GcettsTournamentApp() {
               onClick={() => setActivePage('live')}
               className="flex min-w-0 items-center gap-2.5 text-left transition hover:opacity-95 sm:gap-3"
             >
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#ffb703]/60 bg-white p-1 shadow-md sm:h-12 sm:w-12">
+              <div
+                className={`flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white p-1 shadow-md sm:h-12 sm:w-12 ${
+                  isLightTheme ? 'border-[#FFA259]' : 'border-[#fb8500]/50'
+                }`}
+              >
                 {customLogoUrl ? (
                   <img
                     src={customLogoUrl}
@@ -5091,10 +5343,14 @@ function GcettsTournamentApp() {
                 )}
               </div>
               <div className="min-w-0">
-                <div className="truncate text-sm font-black tracking-tight text-white sm:text-base">
-                  GCETTS <span className="text-[#fb8500]">CRICKET</span>
+                <div className="truncate text-sm font-black tracking-tight sm:text-base">
+                  GCETTS <span className={isLightTheme ? 'text-[#9a3412]' : 'text-[#fb8500]'}>CRICKET</span>
                 </div>
-                <div className="truncate text-[10px] font-bold uppercase tracking-wider text-[#ffb703]">
+                <div
+                  className={`truncate text-[10px] font-bold uppercase tracking-wider ${
+                    isLightTheme ? 'text-[#7c2d12]' : 'text-slate-400'
+                  }`}
+                >
                   GCETTS Cricket Tournament
                 </div>
               </div>
@@ -5112,8 +5368,12 @@ function GcettsTournamentApp() {
                     onClick={() => setActivePage(item.id)}
                     className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black transition ${
                       active
-                        ? 'bg-[#fb8500] text-slate-950 shadow-lg shadow-[#fb8500]/25'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-[#ffb703]'
+                        ? isLightTheme
+                          ? 'bg-[#FFA259] text-[#241610] shadow-md'
+                          : 'bg-[#fb8500] text-slate-950 shadow-lg shadow-[#fb8500]/20'
+                        : isLightTheme
+                        ? 'text-[#241610] hover:bg-[#FFCB56]'
+                        : 'text-slate-300 hover:bg-[#3b2a3f] hover:text-white'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -5123,33 +5383,60 @@ function GcettsTournamentApp() {
               })}
             </nav>
 
-            {/* TOP-MOST RIGHT CONTROLS: THEME TOGGLE & LIVE STATUS BADGE */}
+            {/* DARK / LIGHT THEME TOGGLE BUTTON AT TOP-MOST RIGHT CORNER */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {isPublicViewOnly && (
-                <span className="hidden rounded-full border border-[#ffb703]/50 bg-[#ffb703]/15 px-2.5 py-1 text-[10px] font-black uppercase text-[#ffb703] sm:inline-flex">
+                <span
+                  className={`hidden rounded-full border px-2.5 py-1 text-[10px] font-black uppercase sm:inline-block ${
+                    isLightTheme
+                      ? 'border-[#FFA259] bg-[#FFCB56] text-[#241610]'
+                      : 'border-[#ffb703]/40 bg-[#3b2a3f] text-[#ffb703]'
+                  }`}
+                >
                   Public View
                 </span>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#fb8500]/45 bg-[#fb8500]/15 px-2.5 py-1 text-[10px] font-black text-[#ffb703]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#fb8500]" />
-                {peerStatus === 'connected' ? 'LIVE CONNECTED' : peerStatus === 'broadcasting' ? 'HOST LIVE' : 'LIVE SYNC'}
+              <span
+                className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black sm:inline-flex ${
+                  isLightTheme
+                    ? 'border-[#FFA259] bg-[#FFEDB9] text-[#241610]'
+                    : 'border-[#fb8500]/30 bg-[#3b2a3f] text-[#ffb703]'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${isLightTheme ? 'bg-[#FF7E7E]' : 'bg-[#fb8500]'}`} />
+                {peerStatus === 'connected' ? 'P2P LIVE' : peerStatus === 'broadcasting' ? 'HOST LIVE' : 'AUTO SYNC'}
               </span>
               <button
                 type="button"
-                onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-                title={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
-                aria-label={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
-                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#fb8500]/50 bg-[#fb8500]/15 px-2.5 text-[10px] font-black uppercase text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
+                onClick={toggleUiTheme}
+                aria-label={isLightTheme ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+                title={isLightTheme ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition active:scale-95 ${
+                  isLightTheme
+                    ? 'border-[#FFA259] bg-[#FFCB56] text-[#241610] hover:bg-[#FFA259]'
+                    : 'border-[#fb8500]/40 bg-[#3b2a3f] text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950'
+                }`}
               >
-                {isLightTheme ? <MoonIcon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{isLightTheme ? 'Dark' : 'Light'}</span>
+                {isLightTheme ? (
+                  <>
+                    <MoonIcon className="h-3.5 w-3.5" />
+                    <span>Dark</span>
+                  </>
+                ) : (
+                  <>
+                    <SunIcon className="h-3.5 w-3.5" />
+                    <span>Light</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
 
           {/* MOBILE STICKY TOP TAB BAR */}
           <nav
-            className="mt-2.5 grid gap-1.5 border-t border-slate-800/80 pt-2.5 md:hidden"
+            className={`mt-2.5 grid gap-1.5 border-t pt-2.5 md:hidden ${
+              isLightTheme ? 'border-[#FFA259]' : 'border-[#fb8500]/20'
+            }`}
             style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))` }}
             aria-label="Mobile Navigation"
           >
@@ -5163,8 +5450,12 @@ function GcettsTournamentApp() {
                   onClick={() => setActivePage(item.id)}
                   className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-black transition active:scale-95 ${
                     active
-                      ? 'bg-[#fb8500] text-slate-950 shadow-md shadow-[#fb8500]/25'
-                      : 'border border-slate-800 bg-slate-900/90 text-slate-300'
+                      ? isLightTheme
+                        ? 'bg-[#FFA259] text-[#241610] shadow-md'
+                        : 'bg-[#fb8500] text-slate-950 shadow-md shadow-[#fb8500]/20'
+                      : isLightTheme
+                      ? 'border border-[#FFA259] bg-[#fff6db] text-[#241610]'
+                      : 'border border-[#fb8500]/25 bg-[#241928]/90 text-slate-300'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -5194,15 +5485,21 @@ function GcettsTournamentApp() {
           onClick={() => setWicketModalOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-slate-900 p-5 shadow-2xl"
+            className={`w-full max-w-md rounded-3xl border p-5 shadow-2xl ${
+              isLightTheme
+                ? 'border-[#FF7E7E] bg-[#FFEDB9] text-[#241610]'
+                : 'border-rose-500/40 bg-[#241928] text-white'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-rose-400">Record Wicket</h3>
+              <h3 className={`text-base font-black ${isLightTheme ? 'text-[#9f1239]' : 'text-rose-400'}`}>
+                Record Wicket
+              </h3>
               <button
                 type="button"
                 onClick={() => setWicketModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1.5 opacity-75 hover:opacity-100"
               >
                 <XIcon className="h-4 w-4" />
               </button>
@@ -5210,11 +5507,11 @@ function GcettsTournamentApp() {
 
             <div className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-bold text-slate-400">Dismissal Type</label>
+                <label className="mb-1 block font-bold opacity-80">Dismissal Type</label>
                 <select
                   value={wicketType}
                   onChange={(e) => setWicketType(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white outline-none"
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 font-bold text-white outline-none"
                 >
                   {['Caught', 'Bowled', 'LBW', 'Run Out', 'Stumped'].map((opt) => (
                     <option key={opt} value={opt}>
@@ -5225,24 +5522,31 @@ function GcettsTournamentApp() {
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-slate-400">Batter Dismissed (Striker)</label>
-                <div className="w-full rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2.5 font-black text-rose-200">
-                  {currentInnings.striker || 'Current Striker'} (OUT)
-                </div>
+                <label className="mb-1 block font-bold opacity-80">Who is Out?</label>
+                <select
+                  value={wicketOutPlayer}
+                  onChange={(e) => setWicketOutPlayer(e.target.value)}
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 font-bold text-white outline-none"
+                >
+                  <option value="striker">Striker ({currentInnings.striker || 'Current'})</option>
+                  {currentInnings.nonStriker && (
+                    <option value="nonStriker">Non-Striker ({currentInnings.nonStriker})</option>
+                  )}
+                </select>
               </div>
 
               {['Caught', 'Run Out', 'Stumped'].includes(wicketType) && (
                 <div>
-                  <label className="mb-1 block font-bold text-slate-400">Fielder / Keeper Name</label>
+                  <label className="mb-1 block font-bold opacity-80">Fielder / Keeper Name</label>
                   <select
                     value={wicketFielder}
                     onChange={(e) => setWicketFielder(e.target.value)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white outline-none"
+                    className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 font-bold text-white outline-none"
                   >
-                    <option value="">-- Optional Fielder --</option>
+                    <option value="">-- Optional: Select Fielder --</option>
                     {bowlingTeam.players.map((p, idx) => (
                       <option key={`${p.name}-${idx}`} value={p.name}>
-                        {idx + 1}. {p.name}
+                        {p.name}
                       </option>
                     ))}
                   </select>
@@ -5250,45 +5554,27 @@ function GcettsTournamentApp() {
               )}
 
               <div>
-                <label className="mb-1 block font-bold text-slate-400">New Batter Coming In</label>
+                <label className="mb-1 block font-bold opacity-80">New Batter Coming In</label>
                 <select
                   value={nextBatterInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const norm = normalizePlayerName(val);
-                    const isOut = Object.entries(currentInnings.batters || {}).some(
-                      ([bName, st]) => normalizePlayerName(bName) === norm && Boolean(st?.isOut)
-                    );
-                    if (val && isOut) {
-                      showToast(`${val} is already OUT!`, 'error');
-                      return;
-                    }
-                    setNextBatterInput(val);
-                  }}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white outline-none"
+                  onChange={(e) => setNextBatterInput(e.target.value)}
+                  className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 font-bold text-white outline-none"
                 >
                   <option value="">-- Select Next Batter --</option>
                   {battingTeam.players
                     .filter((p) => {
                       const norm = normalizePlayerName(p.name);
-                      const isCurrentlyAtCrease =
+                      const isAlreadyOut = Boolean(currentInnings.batters?.[p.name]?.isOut);
+                      const isCurrentCrease =
                         norm === normalizePlayerName(currentInnings.striker) ||
                         norm === normalizePlayerName(currentInnings.nonStriker);
-                      return !isCurrentlyAtCrease;
+                      return !isAlreadyOut && !isCurrentCrease;
                     })
-                    .map((p, idx) => {
-                      const norm = normalizePlayerName(p.name);
-                      const isAlreadyOut =
-                        Boolean(currentInnings.batters?.[p.name]?.isOut) ||
-                        Object.entries(currentInnings.batters || {}).some(
-                          ([bName, st]) => normalizePlayerName(bName) === norm && Boolean(st?.isOut)
-                        );
-                      return (
-                        <option key={`${p.name}-${idx}`} value={p.name} disabled={isAlreadyOut}>
-                          {idx + 1}. {p.name} {isAlreadyOut ? '(OUT)' : ''}
-                        </option>
-                      );
-                    })}
+                    .map((p, idx) => (
+                      <option key={`${p.name}-${idx}`} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
@@ -5297,7 +5583,7 @@ function GcettsTournamentApp() {
               <button
                 type="button"
                 onClick={() => setWicketModalOpen(false)}
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-slate-300"
+                className="flex-1 rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f] py-2.5 text-xs font-bold text-slate-200"
               >
                 Cancel
               </button>
@@ -5309,7 +5595,7 @@ function GcettsTournamentApp() {
                     isWicket: true,
                     dismissalKind: wicketType,
                     fielder: wicketFielder.trim(),
-                    outSlot: 'striker',
+                    outSlot: wicketOutPlayer,
                     newBatter: nextBatterInput.trim()
                   });
                   setWicketModalOpen(false);
@@ -5325,25 +5611,25 @@ function GcettsTournamentApp() {
         </div>
       )}
 
-      {/* RESET WHOLE MATCH CONFIRMATION MODAL */}
+      {/* RESET CURRENT MATCH ONLY MODAL */}
       {confirmMatchResetModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
           onClick={() => setConfirmMatchResetModal(false)}
         >
           <div
-            className="w-full max-w-sm rounded-3xl border border-rose-500/40 bg-slate-900 p-5 text-center shadow-2xl"
+            className="w-full max-w-sm rounded-3xl border border-[#fb8500]/45 bg-[#241928] p-5 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-black text-rose-400">Reset Match, Score & Points?</h3>
+            <h3 className="text-base font-black text-[#ffb703]">Reset Whole Match & Points Table?</h3>
             <p className="mt-2 text-xs text-slate-300">
-              This resets the match score to <strong>0/0 (0.0 ov)</strong> and clears the <strong>Points Table & match history</strong> back to zero. Your Teams A–E squads and saved Admin PIN will stay intact.
+              This will reset both innings of the current match back to 0/0 (0.0 ov), clear the Scorecard, and reset the Points Table & match results. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.
             </p>
             <div className="mt-5 flex gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmMatchResetModal(false)}
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-slate-300"
+                className="flex-1 rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f] py-2.5 text-xs font-bold text-slate-200"
               >
                 Cancel
               </button>
@@ -5352,66 +5638,44 @@ function GcettsTournamentApp() {
                 onClick={handleResetCurrentMatchOnly}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
-                Reset Match & Points
+                Yes, Reset All
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* RESET ALL TOURNAMENT DATA CONFIRMATION MODAL */}
+      {/* FULL RESET CONFIRMATION MODAL */}
       {confirmResetModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
           onClick={() => setConfirmResetModal(false)}
         >
           <div
-            className="w-full max-w-sm rounded-3xl border border-rose-500/40 bg-slate-900 p-5 text-center shadow-2xl"
+            className="w-full max-w-sm rounded-3xl border border-rose-500/40 bg-[#241928] p-5 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-black text-rose-400">Reset Match & Squads?</h3>
             <p className="mt-2 text-xs text-slate-300">
-              This clears current scores and match history and restores the official GCETTS Teams A-E squads. Your saved 6-digit Admin PIN will remain intact.
+              This clears current scores, Scorecard, and Points Table history and restores the official GCETTS Teams A-E squads. Your saved 6-digit Admin PIN will remain intact.
             </p>
             <div className="mt-5 flex gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmResetModal(false)}
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-slate-300"
+                className="flex-1 rounded-xl border border-[#fb8500]/30 bg-[#3b2a3f] py-2.5 text-xs font-bold text-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const freshTeams = cloneOfficialTeams();
-                  const freshMatch = createInitialMatch('A', 'B', 8);
-                  setTeams(freshTeams);
-                  setMatch(freshMatch);
+                  setTeams(cloneOfficialTeams());
+                  setMatch(createInitialMatch('A', 'B', 8));
                   setHistory([]);
                   setPlayerAwards({});
                   setScorecardInningsIdx(0);
-                  setStrikerInput('');
-                  setNonStrikerInput('');
-                  setBowlerInput('');
                   setConfirmResetModal(false);
-
-                  const resetTs = Date.now();
-                  lastSyncTimestampRef.current = resetTs;
-                  const cleanBundle = {
-                    teams: freshTeams,
-                    match: freshMatch,
-                    history: [],
-                    playerAwards: {},
-                    adminPin,
-                    customLogoUrl,
-                    updatedAt: resetTs
-                  };
-                  try {
-                    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(cleanBundle));
-                  } catch (e) {}
-                  broadcastStateEverywhere(cleanBundle);
-
                   showToast('Match, Scorecard, Points Table & squads reset cleanly!', 'success');
                 }}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
@@ -5435,6 +5699,7 @@ function GcettsTournamentApp() {
           isAdminUnlocked={isAdminUnlocked && !isPublicViewOnly}
           onToggleOfficialAward={handleToggleOfficialAward}
           onClose={() => setSelectedPlayerName('')}
+          isLightTheme={isLightTheme}
         />
       )}
 
@@ -5443,11 +5708,11 @@ function GcettsTournamentApp() {
         <div className="pointer-events-none fixed right-3 top-28 z-50 max-w-xs sm:right-5 sm:top-20">
           <div
             className={`rounded-2xl border px-4 py-2.5 text-xs font-black shadow-2xl ${
-              toast.type === 'error'
-                ? 'border-rose-400/50 bg-rose-950/95 text-rose-200'
-                : toast.type === 'success'
-                ? 'border-[#ffb703]/60 bg-[#3b2a3f] text-[#ffb703]'
-                : 'border-[#fb8500]/50 bg-[#3b2a3f] text-white'
+              isLightTheme
+                ? 'border-[#FFA259] bg-[#FFEDB9]/95 text-[#241610]'
+                : toast.type === 'error'
+                ? 'border-rose-400/50 bg-[#1a121d]/95 text-rose-300'
+                : 'border-[#ffb703]/50 bg-[#1a121d]/95 text-[#ffb703]'
             }`}
           >
             {toast.msg}
