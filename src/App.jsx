@@ -349,7 +349,208 @@
             )}
 
             {adminSubTab === 'scorer' && (
-// ... existing code ...
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#fb8500]/35 bg-[#241928] p-4">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase text-[#ffb703]">
+                      {battingTeam.name} Batting • {match.currentInningsIndex === 0 ? '1st Innings' : '2nd Innings'}
+                    </div>
+                    <div className="mt-0.5 text-2xl font-black text-white">
+                      {currentInnings.runs}/{currentInnings.wickets}{' '}
+                      <span className="text-sm font-bold text-slate-400">
+                        ({formatOvers(currentInnings.legalBalls)} / {match.oversLimit} ov)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {match.status === 'innings_break' && (
+                      <button
+                        type="button"
+                        onClick={handleStartSecondInnings}
+                        className="rounded-xl bg-[#ffb703] px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-[#fb8500]"
+                      >
+                        Start 2nd Innings →
+                      </button>
+                    )}
+                    {match.currentInningsIndex === 0 && match.status === 'live' && (
+                      <button
+                        type="button"
+                        onClick={handleStartSecondInnings}
+                        className="rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] px-3.5 py-2 text-xs font-bold text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
+                      >
+                        End 1st Innings
+                      </button>
+                    )}
+                    {match.currentInningsIndex === 1 && (
+                      <button
+                        type="button"
+                        onClick={handleFinishAndArchiveMatch}
+                        className="rounded-xl bg-[#fb8500] px-4 py-2 text-xs font-black text-slate-950 hover:bg-[#ffb703]"
+                      >
+                        Finish & Save to Points Table
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setConfirmMatchResetModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+                    >
+                      <RotateCcwIcon className="h-3.5 w-3.5" /> Reset Whole Match
+                    </button>
+                  </div>
+                </div>
+
+                <form onSubmit={handleApplyCreasePlayers} className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
+                      On-The-Fly Active Players (Select from Dropdown)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={handleSwapStrike}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb8500]/35 bg-[#3b2a3f] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-[#fb8500] hover:text-slate-950"
+                    >
+                      <SwapIcon className="h-3.5 w-3.5" /> Swap Strike
+                    </button>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                        Striker ({battingTeam.name}) *
+                      </label>
+                      <select
+                        value={strikerInput}
+                        onChange={(e) => setStrikerInput(e.target.value)}
+                        className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                      >
+                        <option value="">-- Select Striker --</option>
+                        {strikerOptions.map((opt) => (
+                          <option key={opt.name} value={opt.name}>
+                            {opt.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                        Non-Striker ({battingTeam.name})
+                      </label>
+                      <select
+                        value={nonStrikerInput}
+                        onChange={(e) => setNonStrikerInput(e.target.value)}
+                        className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#fb8500]"
+                      >
+                        <option value="">-- Select Non-Striker --</option>
+                        {nonStrikerOptions.map((opt) => (
+                          <option key={opt.name} value={opt.name}>
+                            {opt.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                        Current Bowler ({bowlingTeam.name}) *
+                      </label>
+                      <select
+                        value={bowlerInput}
+                        onChange={(e) => setBowlerInput(e.target.value)}
+                        className="w-full rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#ffb703]"
+                      >
+                        <option value="">-- Select Bowler --</option>
+                        {bowlerOptions.map((opt) => (
+                          <option key={opt.name} value={opt.name}>
+                            {opt.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="mt-3 w-full rounded-xl bg-[#fb8500] px-4 py-2.5 text-xs font-black text-slate-950 transition hover:bg-[#ffb703] sm:w-auto"
+                  >
+                    Update Players on Ground
+                  </button>
+                </form>
+
+                <div className="rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
+                      Ball-by-Ball Scoring Controls
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={handleUndoLastBall}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb8500]/35 bg-[#3b2a3f] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-[#fb8500] hover:text-slate-950"
+                    >
+                      <UndoIcon className="h-3.5 w-3.5" /> Undo Ball
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+                    {[0, 1, 2, 3, 4, 6].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => recordBall({ runs: r })}
+                        className={`min-h-[54px] rounded-2xl text-lg font-black transition active:scale-95 ${
+                          r === 6
+                            ? 'bg-[#ffb703] text-slate-950 shadow-lg shadow-[#ffb703]/20 hover:bg-[#fb8500]'
+                            : r === 4
+                            ? 'bg-[#fb8500] text-slate-950 shadow-lg shadow-[#fb8500]/20 hover:bg-[#ffb703]'
+                            : 'border border-[#fb8500]/30 bg-[#1a121d] text-white hover:bg-[#3b2a3f]'
+                        }`}
+                      >
+                        {r === 0 ? 'DOT' : r}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                    <button
+                      type="button"
+                      onClick={() => recordBall({ runs: 0, extraType: 'wd' })}
+                      className="min-h-[46px] rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] text-xs font-black text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
+                    >
+                      WIDE (+1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => recordBall({ runs: 0, extraType: 'nb' })}
+                      className="min-h-[46px] rounded-xl border border-[#ffb703]/40 bg-[#3b2a3f] text-xs font-black text-[#ffb703] hover:bg-[#fb8500] hover:text-slate-950"
+                    >
+                      NO BALL (+1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => recordBall({ runs: 1, extraType: 'b' })}
+                      className="min-h-[46px] rounded-xl border border-[#fb8500]/30 bg-[#1a121d] text-xs font-black text-slate-200 hover:bg-[#3b2a3f]"
+                    >
+                      BYE (+1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => recordBall({ runs: 1, extraType: 'lb' })}
+                      className="min-h-[46px] rounded-xl border border-[#fb8500]/30 bg-[#1a121d] text-xs font-black text-slate-200 hover:bg-[#3b2a3f]"
+                    >
+                      LEG BYE (+1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWicketModalOpen(true)}
+                      className="col-span-2 min-h-[48px] rounded-xl bg-rose-600 text-sm font-black text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 sm:col-span-1"
+                    >
+                      WICKET!
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {adminSubTab === 'teams' && (
               <div className="space-y-4 rounded-2xl border border-[#fb8500]/25 bg-[#241928] p-4 sm:p-5">
 // ... existing code ...
