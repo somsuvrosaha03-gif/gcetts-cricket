@@ -1519,8 +1519,10 @@ function GcettsTournamentApp() {
   const [connectedViewersCount, setConnectedViewersCount] = useState(0);
   const peerInstanceRef = useRef(null);
   const viewerConnectionsRef = useRef([]);
+  const masterBridgeConnRef = useRef(null);
   const latestPayloadRef = useRef(null);
   const lastSyncTimestampRef = useRef(savedState?.updatedAt || 0);
+  const isApplyingRemoteSyncRef = useRef(false);
 
   // Admin Auth & Sub-Tab State
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
@@ -1594,7 +1596,35 @@ function GcettsTournamentApp() {
     setTeamDrafts(teams.map((t) => ({ ...t, players: t.players.map((p) => ({ ...p })) })));
   }, [teams]);
 
-  // Persist full tournament state + PIN to localStorage & broadcast to all connected devices
+  // Helper to push state to all connected peers or bridge to master host
+  const broadcastStateEverywhere = (stateBundle) => {
+    // 1. If this device is the master host, broadcast directly to all connected viewers
+    if (viewerConnectionsRef.current.length > 0) {
+      const payload = {
+        type: 'GCETTS_STATE_SYNC',
+        data: stateBundle
+      };
+      viewerConnectionsRef.current.forEach((conn) => {
+        if (conn && conn.open) {
+          try {
+            conn.send(payload);
+          } catch (e) {}
+        }
+      });
+    }
+
+    // 2. If this device is connected as a client to another master host, push update to master to relay to everyone
+    if (masterBridgeConnRef.current && masterBridgeConnRef.current.open) {
+      try {
+        masterBridgeConnRef.current.send({
+          type: 'GCETTS_ADMIN_PUSH',
+          data: stateBundle
+        });
+      } catch (e) {}
+    }
+  };
+
+  // Persist full tournament state + PIN to localStorage & AUTOMATICALLY broadcast on every single change
   useEffect(() => {
     const nowTs = Date.now();
     lastSyncTimestampRef.current = nowTs;
@@ -1616,44 +1646,17 @@ function GcettsTournamentApp() {
       console.error('Storage save warning:', err);
     }
 
-    if (viewerConnectionsRef.current.length > 0) {
-      const payload = {
-        type: 'GCETTS_STATE_SYNC',
-        data: stateBundle
-      };
-      viewerConnectionsRef.current.forEach((conn) => {
-        if (conn && conn.open) {
-          try {
-            conn.send(payload);
-          } catch (e) {}
-        }
-      });
+    // Avoid echo-loop when applying an incoming remote update
+    if (isApplyingRemoteSyncRef.current) {
+      isApplyingRemoteSyncRef.current = false;
+      return;
     }
+
+    broadcastStateEverywhere(stateBundle);
   }, [teams, match, history, playerAwards, adminPin, customLogoUrl]);
 
   // Cross-tab storage listener
-  useEffect(() => {
-    const onStorage = (e) => {
-      if (e.key === PIN_STORAGE_KEY && e.newValue && /^\d{6}$/.test(e.newValue)) {
-        setAdminPin(e.newValue);
-      }
-      if (e.key === STATE_STORAGE_KEY && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed.teams) setTeams(parsed.teams);
-          if (parsed.match) setMatch(parsed.match);
-          if (parsed.history) setHistory(parsed.history);
-          if (parsed.playerAwards) setPlayerAwards(parsed.playerAwards);
-          if (parsed.adminPin && /^\d{6}$/.test(parsed.adminPin)) setAdminPin(parsed.adminPin);
-          if (typeof parsed.customLogoUrl === 'string') setCustomLogoUrl(parsed.customLogoUrl);
-        } catch (err) {}
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-
-  // AUTOMATIC CROSS-DEVICE LIVE SYNC (WORKS ON EVERY PHONE WITHOUT EXTRA URL PARAMETERS)
+  // AUTOMATIC CROSS-DEVICE LIVE SYNC (AUTO-CLAIM HOST WHEN ADMIN UNLOCKS + AUTO-BROADCAST EVERY BALL)
   useEffect(() => {
     let isCancelled = false;
     let reconnectTimer = null;
@@ -1661,15 +1664,20 @@ function GcettsTournamentApp() {
 
     const applyIncomingState = (incomingData) => {
       if (!incomingData) return;
+      // Ignore stale packets older than our own local change
+      if (incomingData.updatedAt && incomingData.updatedAt <= lastSyncTimestampRef.current) {
+        return;
+      }
+      isApplyingRemoteSyncRef.current = true;
+      if (incomingData.updatedAt) lastSyncTimestampRef.current = incomingData.updatedAt;
       if (incomingData.teams) setTeams(incomingData.teams);
       if (incomingData.match) setMatch(incomingData.match);
       if (incomingData.history) setHistory(incomingData.history);
       if (incomingData.playerAwards) setPlayerAwards(incomingData.playerAwards);
       if (typeof incomingData.customLogoUrl === 'string') setCustomLogoUrl(incomingData.customLogoUrl);
-      if (incomingData.updatedAt) lastSyncTimestampRef.current = incomingData.updatedAt;
     };
 
-    const connectAsViewer = (PeerCtor) => {
+    const connectAsViewerOrBridge = (PeerCtor) => {
       if (isCancelled) return;
       setPeerStatus('connecting');
       const clientPeer = new PeerCtor();
@@ -1678,11 +1686,18 @@ function GcettsTournamentApp() {
       clientPeer.on('open', () => {
         if (isCancelled) return;
         const conn = clientPeer.connect(targetRoomId, { reliable: true });
+        masterBridgeConnRef.current = conn;
+
         conn.on('open', () => {
           if (isCancelled) return;
           setPeerStatus('connected');
           setLivePeerId(targetRoomId);
-          conn.send({ type: 'GCETTS_REQUEST_SYNC' });
+          // If admin is unlocked on this device, immediately push our latest state; otherwise request sync
+          if (isAdminUnlocked && latestPayloadRef.current) {
+            conn.send({ type: 'GCETTS_ADMIN_PUSH', data: latestPayloadRef.current });
+          } else {
+            conn.send({ type: 'GCETTS_REQUEST_SYNC' });
+          }
         });
         conn.on('data', (msg) => {
           if (msg?.type === 'GCETTS_STATE_SYNC' && msg.data) {
@@ -1690,12 +1705,14 @@ function GcettsTournamentApp() {
           }
         });
         conn.on('close', () => {
+          masterBridgeConnRef.current = null;
           if (!isCancelled) {
             setPeerStatus('offline');
-            reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 4000);
+            reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 2500);
           }
         });
         conn.on('error', () => {
+          masterBridgeConnRef.current = null;
           if (!isCancelled) {
             setPeerStatus('offline');
           }
@@ -1705,7 +1722,7 @@ function GcettsTournamentApp() {
       clientPeer.on('error', () => {
         if (!isCancelled) {
           setPeerStatus('offline');
-          reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 5000);
+          reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 3000);
         }
       });
     };
@@ -1720,6 +1737,7 @@ function GcettsTournamentApp() {
         if (isCancelled) return;
         setLivePeerId(id);
         setPeerStatus('broadcasting');
+        masterBridgeConnRef.current = null;
       });
 
       hostPeer.on('connection', (conn) => {
@@ -1737,7 +1755,7 @@ function GcettsTournamentApp() {
           if (msg?.type === 'GCETTS_REQUEST_SYNC' && latestPayloadRef.current) {
             conn.send({ type: 'GCETTS_STATE_SYNC', data: latestPayloadRef.current });
           }
-          // If an unlocked admin on another device pushes an update, accept & rebroadcast
+          // If an unlocked admin on another device pushes an update, accept & rebroadcast to all viewers
           if (msg?.type === 'GCETTS_ADMIN_PUSH' && msg.data) {
             applyIncomingState(msg.data);
             viewerConnectionsRef.current.forEach((c) => {
@@ -1757,15 +1775,15 @@ function GcettsTournamentApp() {
 
       hostPeer.on('error', (err) => {
         if (isCancelled) return;
-        // If room ID is already hosted by the active scorer device, connect to it as a live viewer
+        // If another tab/device already holds the master room ID, connect to it as a two-way bridge
         if (err?.type === 'unavailable-id') {
           try {
             hostPeer.destroy();
           } catch (e) {}
-          connectAsViewer(PeerCtor);
+          connectAsViewerOrBridge(PeerCtor);
         } else {
           setPeerStatus('offline');
-          reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 5000);
+          reconnectTimer = setTimeout(() => initAutoMesh(PeerCtor), 3000);
         }
       });
     };
@@ -1777,8 +1795,8 @@ function GcettsTournamentApp() {
           peerInstanceRef.current.destroy();
         } catch (e) {}
       }
-      if (initialAccess.hostPeerId) {
-        connectAsViewer(PeerCtor);
+      if (initialAccess.hostPeerId && !isAdminUnlocked) {
+        connectAsViewerOrBridge(PeerCtor);
       } else {
         claimMasterBroadcaster(PeerCtor);
       }
@@ -1792,18 +1810,36 @@ function GcettsTournamentApp() {
       }
     });
 
+    // Also auto-reconnect immediately when switching back to the browser tab or regaining internet
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        if (!peerInstanceRef.current || peerInstanceRef.current.disconnected || peerInstanceRef.current.destroyed) {
+          loadPeerJsScript().then((PeerCtor) => {
+            if (PeerCtor && !isCancelled) initAutoMesh(PeerCtor);
+          });
+        } else if (latestPayloadRef.current) {
+          broadcastStateEverywhere(latestPayloadRef.current);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    window.addEventListener('online', handleVisibilityOrOnline);
+
     return () => {
       isCancelled = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      window.removeEventListener('online', handleVisibilityOrOnline);
       if (peerInstanceRef.current) {
         try {
           peerInstanceRef.current.destroy();
         } catch (e) {}
       }
     };
-  }, [initialAccess.hostPeerId]);
+  }, [initialAccess.hostPeerId, isAdminUnlocked]);
 
-  // Manual Re-sync / Claim Live Host button in Admin Panel
+  // Manual Re-sync / Claim Live Host button in Admin Panel (backup option)
   const startLiveBroadcast = async () => {
     const PeerCtor = await loadPeerJsScript();
     if (!PeerCtor) {
