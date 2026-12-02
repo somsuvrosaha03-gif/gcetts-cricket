@@ -236,6 +236,26 @@ const WifiIcon = ({ className }) => (
   </IconBase>
 );
 
+const SunIcon = ({ className }) => (
+  <IconBase className={className}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2" />
+    <path d="M12 20v2" />
+    <path d="m4.93 4.93 1.41 1.41" />
+    <path d="m17.66 17.66 1.41 1.41" />
+    <path d="M2 12h2" />
+    <path d="M20 12h2" />
+    <path d="m6.34 17.66-1.41 1.41" />
+    <path d="m19.07 4.93-1.41 1.41" />
+  </IconBase>
+);
+
+const MoonIcon = ({ className }) => (
+  <IconBase className={className}>
+    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+  </IconBase>
+);
+
 const MaximizeIcon = ({ className }) => (
   <IconBase className={className}>
     <polyline points="15 3 21 3 21 9" />
@@ -1254,6 +1274,16 @@ const CricketStadium = ({
             </text>
 
             {/* BOWLER CARD */}
+            <rect x="438" y="242" width="246" height="42" rx="9" fill="#020617" fillOpacity="0.94" stroke="#fb8500" strokeWidth="2" />
+            <text x="450" y="258" fontSize="9.5" fontWeight="900" fill="#ffb703">
+              BOWLER • {bowlerStats?.wickets ?? 0}W-{bowlerStats?.runs ?? 0}R ({formatOvers(bowlerStats?.balls ?? 0)} OV)
+            </text>
+            <text x="450" y="276" fontSize="13.5" fontWeight="900" fill="#ffffff">
+              {(bowler || 'Select Bowler').slice(0, 22)}
+            </text>
+          </g>
+        </svg>
+
         {/* FULL-SCREEN TOP-RIGHT FLOATING EXIT BUTTON (MOBILE SAFE-AREA AWARE) */}
         {isFullScreen && (
           <button
@@ -1494,20 +1524,15 @@ const PlayerProfileModal = ({
                     Jersey #{jerseyNumber || '-'}
                   </span>
                 </div>
-
-                <h2 className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl">
-                  {playerName}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Total Runs, Fours & Sixes Breakdown • GCETTS Tournament
-                </p>
-              </div>
-
-              {/* PRIMARY PLAYER STATS: RUNS, 4S, 6S & AWARDS */}
-              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {/* PRIMARY PLAYER STATS: RUNS, WICKETS, 4S, 6S & AWARDS */}
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
                 <div className="rounded-xl border border-[#fb8500]/40 bg-slate-950/85 p-2.5 text-center">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Total Runs</div>
                   <div className="mt-0.5 text-lg font-black text-[#fb8500] sm:text-xl">{stats.runs}</div>
+                </div>
+                <div className="rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Wickets Taken</div>
+                  <div className="mt-0.5 text-lg font-black text-[#ffb703] sm:text-xl">{stats.wickets}</div>
                 </div>
                 <div className="rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Total 4s</div>
@@ -1517,7 +1542,7 @@ const PlayerProfileModal = ({
                   <div className="text-[10px] font-bold uppercase text-slate-400">Total 6s</div>
                   <div className="mt-0.5 text-lg font-black text-[#fb8500] sm:text-xl">{stats.sixes}</div>
                 </div>
-                <div className="rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center">
+                <div className="col-span-2 rounded-xl border border-[#ffb703]/40 bg-slate-950/85 p-2.5 text-center sm:col-span-1">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Awards</div>
                   <div className="mt-0.5 text-lg font-black text-[#ffb703] sm:text-xl">
                     {officialAwards.length + autoBadges.length}
@@ -1529,11 +1554,11 @@ const PlayerProfileModal = ({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
-          {/* PER-MATCH RUNS, FOURS & SIXES TABLE */}
+          {/* PER-MATCH RUNS, WICKETS, FOURS & SIXES TABLE */}
           <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/75">
             <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-3.5 py-2.5">
               <h3 className="text-xs font-black uppercase tracking-wider text-[#ffb703]">
-                Per-Match Runs, 4s & 6s
+                Per-Match Runs, Wickets, 4s & 6s
               </h3>
               <span className="text-[11px] font-semibold text-slate-400">
                 {stats.matchLog.length} Match{stats.matchLog.length === 1 ? '' : 'es'}
@@ -1542,7 +1567,7 @@ const PlayerProfileModal = ({
 
             {stats.matchLog.length === 0 ? (
               <div className="px-4 py-5 text-center text-xs text-slate-500">
-                No match batting appearances recorded for {playerName} yet.
+                No match appearances recorded for {playerName} yet.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1551,7 +1576,7 @@ const PlayerProfileModal = ({
                     <tr>
                       <th className="px-3.5 py-2">Match</th>
                       <th className="px-2 py-2 text-right">Runs</th>
-                      <th className="px-2 py-2 text-right">Balls</th>
+                      <th className="px-2 py-2 text-right">Wkts</th>
                       <th className="px-2 py-2 text-right">4s</th>
                       <th className="px-3.5 py-2 text-right">6s</th>
                     </tr>
@@ -1561,12 +1586,17 @@ const PlayerProfileModal = ({
                       <tr key={`${entry.matchId}-${idx}`} className="hover:bg-slate-900/60">
                         <td className="px-3.5 py-2.5">
                           <div className="font-bold text-slate-200">{entry.matchTitle}</div>
-                          <div className="text-[10px] text-slate-500">{entry.statusLabel}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {entry.statusLabel}
+                            {entry.ballsBowled > 0 ? ` • Bowl: ${entry.wickets}/${entry.runsConceded} (${formatOvers(entry.ballsBowled)} ov)` : ''}
+                          </div>
                         </td>
                         <td className="px-2 py-2.5 text-right font-mono font-black text-[#fb8500]">
                           {entry.runs}{entry.isOut ? '' : '*'}
                         </td>
-                        <td className="px-2 py-2.5 text-right font-mono text-slate-300">{entry.balls}</td>
+                        <td className="px-2 py-2.5 text-right font-mono font-black text-[#ffb703]">
+                          {entry.wickets ?? 0}
+                        </td>
                         <td className="px-2 py-2.5 text-right font-mono font-bold text-[#ffb703]">{entry.fours}</td>
                         <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#fb8500]">{entry.sixes}</td>
                       </tr>
@@ -1665,23 +1695,23 @@ function GcettsTournamentApp() {
   const [previewingPublicFromAdmin, setPreviewingPublicFromAdmin] = useState(false);
   const [shareBaseUrl, setShareBaseUrl] = useState(getDefaultBaseUrl);
   const [copiedKey, setCopiedKey] = useState('');
+  const [themeMode, setThemeMode] = useState(() => {
+    try {
+      const savedTheme = localStorage.getItem('gcetts_theme_mode_v1');
+      return savedTheme === 'light' ? 'light' : 'dark';
+    } catch (e) {
+      return 'dark';
+    }
+  });
+  const isLightTheme = themeMode === 'light';
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('gcetts_theme_mode_v1', themeMode);
+    } catch (e) {}
+  }, [themeMode]);
 
   // Load saved tournament state synchronously on initial mount
-  const savedState = useMemo(() => {
-    try {
-      const raw = localStorage.getItem(STATE_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.teams) && parsed.match) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.error('Tournament state load fallback:', err);
-    }
-    return null;
-  }, []);
-
   const [adminPin, setAdminPin] = useState(() => readSavedAdminPin());
   const [teams, setTeams] = useState(() => savedState?.teams || cloneOfficialTeams());
   const [match, setMatch] = useState(() => savedState?.match || createDec2OfficialMatch());
@@ -1728,64 +1758,64 @@ function GcettsTournamentApp() {
   const [activePopup, setActivePopup] = useState(null);
   const [toast, setToast] = useState(null);
 
-  // Match Setup Form State
-  const [setupTeam1, setSetupTeam1] = useState('A');
-  const [setupTeam2, setSetupTeam2] = useState('B');
-  const [setupTossWinner, setSetupTossWinner] = useState('A');
-  const [setupTossDecision, setSetupTossDecision] = useState('bat');
-  const [setupOvers, setSetupOvers] = useState(8);
-  const [setupTitle, setSetupTitle] = useState('Match 1 • GCETTS 8-Over League');
+        const allMatches = [...history, match];
+        allMatches.forEach((m) => {
+          (m.innings || []).forEach((inn) => {
+            let matchedBat = null;
+            Object.entries(inn.batters || {}).forEach(([bName, bStats]) => {
+              if (normalizePlayerName(bName) === target) {
+                agg.runs += bStats.runs || 0;
+                agg.balls += bStats.balls || 0;
+                agg.fours += bStats.fours || 0;
+                agg.sixes += bStats.sixes || 0;
+                agg.battingInnings += 1;
+                if (!bStats.isOut) agg.notOuts += 1;
+                if ((bStats.runs || 0) > agg.highestScore) agg.highestScore = bStats.runs || 0;
+                matchedBat = bStats;
+              }
+            });
 
-  // On-the-Fly Live Scorer Inputs & Wicket Modal
-  const [strikerInput, setStrikerInput] = useState('');
-  const [nonStrikerInput, setNonStrikerInput] = useState('');
-  const [bowlerInput, setBowlerInput] = useState('');
-  const [wicketModalOpen, setWicketModalOpen] = useState(false);
-  const [wicketType, setWicketType] = useState('Caught');
-  const [wicketFielder, setWicketFielder] = useState('');
-  const [wicketOutPlayer, setWicketOutPlayer] = useState('striker');
-  const [nextBatterInput, setNextBatterInput] = useState('');
+            let matchedBowl = null;
+            Object.entries(inn.bowlers || {}).forEach(([bwName, bwStats]) => {
+              if (normalizePlayerName(bwName) === target) {
+                const w = bwStats.wickets || 0;
+                const r = bwStats.runs || 0;
+                agg.ballsBowled += bwStats.balls || 0;
+                agg.runsConceded += r;
+                agg.wickets += w;
+                agg.dotsBowled += bwStats.dots || 0;
+                if (w > agg.bestWickets || (w === agg.bestWickets && r < agg.bestRuns)) {
+                  agg.bestWickets = w;
+                  agg.bestRuns = r;
+                  agg.bestBowling = `${w}/${r}`;
+                }
+                matchedBowl = {
+                  wickets: w,
+                  runsConceded: r,
+                  ballsBowled: bwStats.balls || 0
+                };
+              }
+            });
 
-  // Settings & Team Editor State
-  const [logoUrlDraft, setLogoUrlDraft] = useState('');
-  const [selectedEditTeamId, setSelectedEditTeamId] = useState('A');
-  const [confirmResetModal, setConfirmResetModal] = useState(false);
-  const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
-  const [teamDrafts, setTeamDrafts] = useState(() => cloneOfficialTeams());
-  const [hasUnsavedTeamChanges, setHasUnsavedTeamChanges] = useState(false);
-  const [teamSavedBanner, setTeamSavedBanner] = useState('');
+            if (matchedBat || matchedBowl) {
+              agg.matchLog.push({
+                matchId: m.id,
+                matchTitle: m.title || 'GCETTS Match',
+                statusLabel: matchedBat ? (matchedBat.dismissal || 'not out') : 'Bowling Spell',
+                runs: matchedBat?.runs ?? 0,
+                balls: matchedBat?.balls ?? 0,
+                fours: matchedBat?.fours ?? 0,
+                sixes: matchedBat?.sixes ?? 0,
+                isOut: matchedBat ? Boolean(matchedBat.isOut) : true,
+                wickets: matchedBowl?.wickets ?? 0,
+                runsConceded: matchedBowl?.runsConceded ?? 0,
+                ballsBowled: matchedBowl?.ballsBowled ?? 0
+              });
+            }
+          });
+        });
 
-  const showToast = (msg, type = 'info') => {
-    setToast({ msg, type, id: Date.now() });
-    setTimeout(() => {
-      setToast((curr) => (curr && curr.msg === msg ? null : curr));
-    }, 3200);
-  };
-
-  // Keep latest payload ref updated for cross-device broadcasts
-  useEffect(() => {
-    latestPayloadRef.current = {
-      teams,
-      match,
-      history,
-      playerAwards,
-      customLogoUrl,
-      updatedAt: Date.now()
-    };
-  }, [teams, match, history, playerAwards, customLogoUrl]);
-
-  // Sync local team editor drafts when saved teams change
-  useEffect(() => {
-    setTeamDrafts(teams.map((t) => ({ ...t, players: t.players.map((p) => ({ ...p })) })));
-  }, [teams]);
-
-  // Helper to push state to all connected peers or bridge to master host
-  const broadcastStateEverywhere = (stateBundle) => {
-    // 1. If this device is the master host, broadcast directly to all connected viewers
-    if (viewerConnectionsRef.current.length > 0) {
-      const payload = {
-        type: 'GCETTS_STATE_SYNC',
-        data: stateBundle
+        return agg;
       };
       viewerConnectionsRef.current.forEach((conn) => {
         if (conn && conn.open) {
@@ -4706,7 +4736,11 @@ function GcettsTournamentApp() {
     : [];
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 font-sans text-slate-100 selection:bg-emerald-500/30">
+    <div
+      className={`min-h-screen w-full overflow-x-hidden font-sans selection:bg-[#fb8500]/30 ${
+        isLightTheme ? 'gcetts-light-theme bg-amber-50/40 text-slate-900' : 'bg-slate-950 text-slate-100'
+      }`}
+    >
       <style>{`
         @keyframes gcettsBatSwing {
           0%, 100% { transform: rotate(0deg); }
@@ -4773,6 +4807,32 @@ function GcettsTournamentApp() {
         .crex-bat-anim { animation: crexBatHit 1.2s ease-in-out infinite; transform-origin: 112px 116px; }
         .crex-bowl-anim { animation: crexBowlSpin 1.1s linear infinite; transform-origin: 114px 104px; }
         .crex-celebrate-anim { animation: crexCelebrateJump 0.85s ease-in-out infinite; }
+        .gcetts-light-theme .bg-slate-950 { background-color: #fffdf7 !important; }
+        .gcetts-light-theme .bg-slate-950\\/95,
+        .gcetts-light-theme .bg-slate-950\\/90 { background-color: rgba(255, 253, 247, 0.96) !important; }
+        .gcetts-light-theme .bg-slate-950\\/85,
+        .gcetts-light-theme .bg-slate-950\\/80,
+        .gcetts-light-theme .bg-slate-950\\/75,
+        .gcetts-light-theme .bg-slate-950\\/70,
+        .gcetts-light-theme .bg-slate-950\\/60,
+        .gcetts-light-theme .bg-slate-950\\/40 { background-color: #fff7e6 !important; }
+        .gcetts-light-theme .bg-slate-900,
+        .gcetts-light-theme .bg-slate-900\\/95,
+        .gcetts-light-theme .bg-slate-900\\/90 { background-color: #ffffff !important; }
+        .gcetts-light-theme .bg-slate-800,
+        .gcetts-light-theme .bg-slate-800\\/90 { background-color: #ffedd5 !important; }
+        .gcetts-light-theme .border-slate-800,
+        .gcetts-light-theme .border-slate-800\\/90,
+        .gcetts-light-theme .border-slate-800\\/80,
+        .gcetts-light-theme .border-slate-800\\/70,
+        .gcetts-light-theme .border-slate-700 { border-color: rgba(251, 133, 0, 0.28) !important; }
+        .gcetts-light-theme .text-white,
+        .gcetts-light-theme .text-slate-100,
+        .gcetts-light-theme .text-slate-200 { color: #0f172a !important; }
+        .gcetts-light-theme .text-slate-300,
+        .gcetts-light-theme .text-slate-400 { color: #475569 !important; }
+        .gcetts-light-theme input,
+        .gcetts-light-theme select { background-color: #ffffff !important; color: #0f172a !important; }
         @media print {
           .no-print { display: none !important; }
           body { background: #ffffff !important; color: #000000 !important; }
@@ -5013,26 +5073,26 @@ function GcettsTournamentApp() {
                 onClick={() => setWicketModalOpen(false)}
                 className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-slate-300"
               >
-                Cancel
-              </button>
+            {/* TOP-MOST RIGHT CONTROLS: THEME TOGGLE & LIVE STATUS BADGE */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {isPublicViewOnly && (
+                <span className="hidden rounded-full border border-[#ffb703]/50 bg-[#ffb703]/15 px-2.5 py-1 text-[10px] font-black uppercase text-[#ffb703] sm:inline-flex">
+                  Public View
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#fb8500]/45 bg-[#fb8500]/15 px-2.5 py-1 text-[10px] font-black text-[#ffb703]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#fb8500]" />
+                {peerStatus === 'connected' ? 'LIVE CONNECTED' : peerStatus === 'broadcasting' ? 'HOST LIVE' : 'LIVE SYNC'}
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  recordBall({
-                    runs: 0,
-                    isWicket: true,
-                    dismissalKind: wicketType,
-                    fielder: wicketFielder.trim(),
-                    outSlot: 'striker',
-                    newBatter: nextBatterInput.trim()
-                  });
-                  setWicketModalOpen(false);
-                  setWicketFielder('');
-                  setNextBatterInput('');
-                }}
-                className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
+                onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                title={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
+                aria-label={isLightTheme ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#fb8500]/50 bg-[#fb8500]/15 px-2.5 text-[10px] font-black uppercase text-[#ffb703] transition hover:bg-[#fb8500] hover:text-slate-950"
               >
-                Confirm OUT!
+                {isLightTheme ? <MoonIcon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{isLightTheme ? 'Dark' : 'Light'}</span>
               </button>
             </div>
           </div>
