@@ -2249,6 +2249,11 @@ function GcettsTournamentApp() {
       return;
     }
 
+    if (s && ns && normalizePlayerName(s) === normalizePlayerName(ns)) {
+      showToast('Striker and Non-Striker cannot be the same player!', 'error');
+      return;
+    }
+
     setMatch((prev) => {
       const next = JSON.parse(JSON.stringify(prev));
       const inn = next.innings[next.currentInningsIndex];
@@ -3669,7 +3674,20 @@ function GcettsTournamentApp() {
     }
 
     const editTeam = teamDrafts.find((t) => t.id === selectedEditTeamId) || teamDrafts[0];
-    const battingSquadNames = battingTeam.players.map((p) => p.name).filter(Boolean);
+    const dismissedBatterSet = new Set(
+      Object.entries(currentInnings.batters || {})
+        .filter(([, stats]) => Boolean(stats?.isOut))
+        .map(([name]) => normalizePlayerName(name))
+    );
+    const battingSquadNames = battingTeam.players
+      .map((p) => p.name)
+      .filter((name) => Boolean(name) && !dismissedBatterSet.has(normalizePlayerName(name)));
+    const strikerOptions = battingSquadNames.filter(
+      (name) => !nonStrikerInput || normalizePlayerName(name) !== normalizePlayerName(nonStrikerInput)
+    );
+    const nonStrikerOptions = battingSquadNames.filter(
+      (name) => !strikerInput || normalizePlayerName(name) !== normalizePlayerName(strikerInput)
+    );
     const bowlingSquadNames = bowlingTeam.players.map((p) => p.name).filter(Boolean);
 
     return (
@@ -3788,14 +3806,22 @@ function GcettsTournamentApp() {
                   </label>
                   <select
                     value={strikerInput}
-                    onChange={(e) => setStrikerInput(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setStrikerInput(val);
+                      if (val && normalizePlayerName(val) === normalizePlayerName(nonStrikerInput)) {
+                        setNonStrikerInput('');
+                      }
+                    }}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
                   >
                     <option value="">-- Select Striker --</option>
-                    {strikerInput && !battingSquadNames.includes(strikerInput) && (
-                      <option value={strikerInput}>{strikerInput} (Custom)</option>
-                    )}
-                    {battingSquadNames.map((pName, idx) => (
+                    {strikerInput &&
+                      !dismissedBatterSet.has(normalizePlayerName(strikerInput)) &&
+                      !strikerOptions.includes(strikerInput) && (
+                        <option value={strikerInput}>{strikerInput} (Custom)</option>
+                      )}
+                    {strikerOptions.map((pName, idx) => (
                       <option key={`${pName}-${idx}`} value={pName}>
                         {idx + 1}. {pName}
                       </option>
@@ -3808,14 +3834,22 @@ function GcettsTournamentApp() {
                   </label>
                   <select
                     value={nonStrikerInput}
-                    onChange={(e) => setNonStrikerInput(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNonStrikerInput(val);
+                      if (val && normalizePlayerName(val) === normalizePlayerName(strikerInput)) {
+                        setStrikerInput('');
+                      }
+                    }}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
                   >
                     <option value="">-- Select Non-Striker --</option>
-                    {nonStrikerInput && !battingSquadNames.includes(nonStrikerInput) && (
-                      <option value={nonStrikerInput}>{nonStrikerInput} (Custom)</option>
-                    )}
-                    {battingSquadNames.map((pName, idx) => (
+                    {nonStrikerInput &&
+                      !dismissedBatterSet.has(normalizePlayerName(nonStrikerInput)) &&
+                      !nonStrikerOptions.includes(nonStrikerInput) && (
+                        <option value={nonStrikerInput}>{nonStrikerInput} (Custom)</option>
+                      )}
+                    {nonStrikerOptions.map((pName, idx) => (
                       <option key={`${pName}-${idx}`} value={pName}>
                         {idx + 1}. {pName}
                       </option>
@@ -4690,11 +4724,23 @@ function GcettsTournamentApp() {
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white outline-none"
                 >
                   <option value="">-- Select Next Batter --</option>
-                  {battingTeam.players.map((p, idx) => (
-                    <option key={`${p.name}-${idx}`} value={p.name}>
-                      {idx + 1}. {p.name}
-                    </option>
-                  ))}
+                  {battingTeam.players
+                    .filter((p) => {
+                      const norm = normalizePlayerName(p.name);
+                      const isAlreadyOut = Boolean(currentInnings.batters?.[p.name]?.isOut) ||
+                        Object.entries(currentInnings.batters || {}).some(
+                          ([bName, st]) => normalizePlayerName(bName) === norm && Boolean(st?.isOut)
+                        );
+                      const isCurrentlyAtCrease =
+                        norm === normalizePlayerName(currentInnings.striker) ||
+                        norm === normalizePlayerName(currentInnings.nonStriker);
+                      return !isAlreadyOut && !isCurrentlyAtCrease;
+                    })
+                    .map((p, idx) => (
+                      <option key={`${p.name}-${idx}`} value={p.name}>
+                        {idx + 1}. {p.name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
