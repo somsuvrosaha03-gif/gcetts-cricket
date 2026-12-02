@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 // ============================================================================
@@ -2187,8 +2188,11 @@ function GcettsTournamentApp() {
   }, [isStadiumFullScreen]);
 
   const applyIncomingSyncData = (data, updatedAt = Date.now()) => {
-    if (!data || updatedAt <= lastSyncTimestampRef.current) return;
-    lastSyncTimestampRef.current = updatedAt;
+    if (!data || typeof data !== 'object') return;
+    // PeerJS host messages are the live room's current state. Do not reject them
+    // using a per-device wall-clock timestamp: a newly opened stale tab can have
+    // a newer local timestamp than the actual live match and block valid updates.
+    lastSyncTimestampRef.current = Math.max(lastSyncTimestampRef.current || 0, Number(updatedAt) || Date.now());
     isApplyingRemoteRef.current = true;
     if (Array.isArray(data.teams)) setTeams(data.teams);
     if (data.match) setMatch(data.match);
@@ -2327,15 +2331,9 @@ function GcettsTournamentApp() {
         conn.on('open', () => {
           if (cancelled) return;
           setPeerStatus('connected');
-          if (latestPayloadRef.current && lastSyncTimestampRef.current > 0) {
-            try {
-              conn.send({
-                type: 'GCETTS_STATE_SYNC',
-                updatedAt: lastSyncTimestampRef.current,
-                data: latestPayloadRef.current
-              });
-            } catch (e) {}
-          }
+          // Do not push this device's localStorage snapshot on connection.
+          // It may be stale (for example, still showing Match 1) and overwrite
+          // the live room. The room host sends its current snapshot to this viewer.
         });
         conn.on('data', (msg) => {
           if (msg?.type === 'GCETTS_STATE_SYNC' && msg.data) {
@@ -3367,6 +3365,7 @@ function GcettsTournamentApp() {
     fresh.tossDecision = setupTossDecision;
 
     const previousMatch = match;
+    let nextHistory = [...history];
     if (previousMatch?.id && Array.isArray(previousMatch.innings) && previousMatch.innings.length) {
       const hasAnyScore = previousMatch.innings.some((inn) =>
         Number(inn?.runs || 0) > 0 || Number(inn?.legalBalls || 0) > 0 || Number(inn?.wickets || 0) > 0
@@ -3376,14 +3375,27 @@ function GcettsTournamentApp() {
         status: previousMatch.status === 'completed' ? 'completed' : 'archived',
         resultText: previousMatch.resultText || (hasAnyScore ? 'Saved before starting a new match' : 'Unplayed match saved')
       };
-      setHistory((prev) => {
-        const exists = prev.some((item) => item.id === archivedPrevious.id);
-        return exists
-          ? prev.map((item) => (item.id === archivedPrevious.id ? archivedPrevious : item))
-          : [archivedPrevious, ...prev];
-      });
+      const exists = nextHistory.some((item) => item.id === archivedPrevious.id);
+      nextHistory = exists
+        ? nextHistory.map((item) => (item.id === archivedPrevious.id ? archivedPrevious : item))
+        : [archivedPrevious, ...nextHistory];
     }
+
+    // Commit the archive + new active match as ONE complete sync snapshot.
+    // This avoids broadcasting a new match without its updated history (or vice versa).
+    const nowTs = Date.now();
+    const nextAwards = {};
+    const snapshotData = { teams, match: fresh, history: nextHistory, playerAwards: nextAwards, customLogoUrl };
+    lastSyncTimestampRef.current = nowTs;
+    latestPayloadRef.current = snapshotData;
+    setHistory(nextHistory);
     setMatch(fresh);
+    try {
+      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...snapshotData, adminPin, updatedAt: nowTs }));
+    } catch (err) {
+      console.error('Could not persist new match snapshot:', err);
+    }
+    broadcastStateEverywhere(snapshotData, nowTs);
     setPlayerAwards({});
     setScorecardInningsIdx(0);
     setAdminSubTab('scorer');
