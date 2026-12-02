@@ -7,7 +7,7 @@ const PIN_STORAGE_KEY = 'gcetts_admin_pin_v1';
 const STATE_STORAGE_KEY = 'gcetts_tournament_state_v1';
 const LOGO_STORAGE_KEY = 'gcetts_custom_logo_v1';
 const THEME_STORAGE_KEY = 'gcetts_ui_theme_v1';
-const DEFAULT_ADMIN_PIN = '123456';
+const DEFAULT_ADMIN_PIN = '241632';
 const MASTER_LIVE_PEER_ID = 'gcetts-serampore-live-master-v1';
 
 // ============================================================================
@@ -394,14 +394,24 @@ function readSavedAdminPin() {
   try {
     const directPin = localStorage.getItem(PIN_STORAGE_KEY);
     if (directPin && /^\d{6}$/.test(directPin)) {
+      // Migrate installations still using the old default, while preserving
+      // any PIN the admin has already customized.
+      if (directPin === '123456') {
+        localStorage.setItem(PIN_STORAGE_KEY, DEFAULT_ADMIN_PIN);
+        return DEFAULT_ADMIN_PIN;
+      }
       return directPin;
     }
     const rawState = localStorage.getItem(STATE_STORAGE_KEY);
     if (rawState) {
       const parsed = JSON.parse(rawState);
       if (parsed?.adminPin && /^\d{6}$/.test(parsed.adminPin)) {
-        localStorage.setItem(PIN_STORAGE_KEY, parsed.adminPin);
-        return parsed.adminPin;
+        const migratedPin = parsed.adminPin === '123456' ? DEFAULT_ADMIN_PIN : parsed.adminPin;
+        localStorage.setItem(PIN_STORAGE_KEY, migratedPin);
+        if (migratedPin !== parsed.adminPin) {
+          localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...parsed, adminPin: migratedPin }));
+        }
+        return migratedPin;
       }
     }
   } catch (err) {
@@ -2125,7 +2135,6 @@ function GcettsTournamentApp() {
   const [pinDigits, setPinDigits] = useState(['', '', '', '', '', '']);
   const [pinError, setPinError] = useState('');
   const [adminSubTab, setAdminSubTab] = useState('scorer');
-  const [forgotPinConfirm, setForgotPinConfirm] = useState(false);
   const pinRefs = useRef([]);
 
   // PIN Change Form State
@@ -2845,25 +2854,7 @@ function GcettsTournamentApp() {
     showToast(successMsg, 'success');
   };
 
-  const handleResetPinToDefault = () => {
-    try {
-      localStorage.setItem(PIN_STORAGE_KEY, DEFAULT_ADMIN_PIN);
-      const existingRaw = localStorage.getItem(STATE_STORAGE_KEY);
-      const existingObj = existingRaw ? JSON.parse(existingRaw) : {};
-      localStorage.setItem(
-        STATE_STORAGE_KEY,
-        JSON.stringify({
-          ...existingObj,
-          adminPin: DEFAULT_ADMIN_PIN
-        })
-      );
-    } catch (err) {}
-    setAdminPin(DEFAULT_ADMIN_PIN);
-    setPinDigits(['', '', '', '', '', '']);
-    setPinError('');
-    setForgotPinConfirm(false);
-    showToast('Device Admin PIN reset to 123456.', 'info');
-  };
+
 
   // ============================================================================
   // LIVE SCORING ENGINE
@@ -4492,39 +4483,6 @@ function GcettsTournamentApp() {
 
           <div className="mt-5 rounded-xl border border-[#fb8500]/20 bg-[#1a121d]/70 p-3 text-[11px] text-slate-400">
             Protected by your 6-digit Admin PIN saved on this device.
-            <div className="mt-2">
-              {!forgotPinConfirm ? (
-                <button
-                  type="button"
-                  onClick={() => setForgotPinConfirm(true)}
-                  className="text-[11px] font-bold text-slate-400 underline decoration-slate-600 underline-offset-2 hover:text-[#ffb703]"
-                >
-                  Forgot PIN? Reset on this device
-                </button>
-              ) : (
-                <div className="mt-2 rounded-lg border border-[#ffb703]/40 bg-[#ffb703]/10 p-2.5 text-center">
-                  <p className="text-[11px] font-bold text-[#ffb703]">
-                    Reset device PIN back to default (123456)?
-                  </p>
-                  <div className="mt-2 flex justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleResetPinToDefault}
-                      className="rounded-lg bg-[#ffb703] px-3 py-1 text-[11px] font-black text-slate-950"
-                    >
-                      Yes, Reset PIN
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForgotPinConfirm(false)}
-                      className="rounded-lg border border-slate-700 bg-[#241928] px-3 py-1 text-[11px] font-bold text-slate-300"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       );
