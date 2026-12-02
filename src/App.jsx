@@ -2386,7 +2386,7 @@ function GcettsTournamentApp() {
 
       if (isWicket) {
         inn.wickets += 1;
-        const outName = outSlot === 'nonStriker' && inn.nonStriker ? inn.nonStriker : inn.striker;
+        const outName = inn.striker;
         const outBatter = inn.batters[outName];
         if (outBatter) {
           outBatter.isOut = true;
@@ -2417,11 +2417,7 @@ function GcettsTournamentApp() {
         };
 
         const cleanNext = newBatter.trim();
-        if (outSlot === 'nonStriker') {
-          inn.nonStriker = cleanNext;
-        } else {
-          inn.striker = cleanNext;
-        }
+        inn.striker = cleanNext;
         if (cleanNext) ensureBatterRecord(inn, cleanNext);
       } else if (!isWide && !isBye && !isLegBye && runs === 6) {
         next.lastEvent = {
@@ -2471,10 +2467,14 @@ function GcettsTournamentApp() {
         inn.nonStriker = tmp;
       }
 
-      if (isLegalDelivery && inn.legalBalls > 0 && inn.legalBalls % 6 === 0 && inn.nonStriker) {
-        const tmp = inn.striker;
-        inn.striker = inn.nonStriker;
-        inn.nonStriker = tmp;
+      if (isLegalDelivery && inn.legalBalls > 0 && inn.legalBalls % 6 === 0) {
+        if (inn.nonStriker) {
+          const tmp = inn.striker;
+          inn.striker = inn.nonStriker;
+          inn.nonStriker = tmp;
+        }
+        // Clear current bowler after 6 legal balls so next bowler is selected manually
+        inn.bowler = '';
       }
 
       const maxBalls = (next.oversLimit || 8) * 6;
@@ -2592,12 +2592,14 @@ function GcettsTournamentApp() {
     fresh.tossDecision = match.tossDecision || 'bat';
 
     setMatch(fresh);
+    setHistory([]);
+    setPlayerAwards({});
     setScorecardInningsIdx(0);
     setStrikerInput('');
     setNonStrikerInput('');
     setBowlerInput('');
     setConfirmMatchResetModal(false);
-    showToast('Whole match reset to 0/0 (0.0)! Squads & PIN kept intact.', 'success');
+    showToast('Match score & Points Table reset to 0! Squads & PIN kept intact.', 'success');
   };
 
   const handleExportPdfScoreSheet = () => {
@@ -2691,7 +2693,7 @@ function GcettsTournamentApp() {
 
           <div class="two-col">
             <div>
-              <div class="sub-header">${escapeHtml(bowlTeam?.name || 'Opponent')} Bowling</div>
+              <div class="sub-header">Fall of Wickets</div>
               <table>
                 <thead>
                   <tr>
@@ -2707,7 +2709,7 @@ function GcettsTournamentApp() {
               </table>
             </div>
             <div>
-              <div class="sub-header">Fall of Wickets (CREX Format)</div>
+              <div className="sub-header">Fall of Wickets</div>
               <table>
                 <thead>
                   <tr>
@@ -3679,14 +3681,17 @@ function GcettsTournamentApp() {
         .filter(([, stats]) => Boolean(stats?.isOut))
         .map(([name]) => normalizePlayerName(name))
     );
-    const battingSquadNames = battingTeam.players
-      .map((p) => p.name)
-      .filter((name) => Boolean(name) && !dismissedBatterSet.has(normalizePlayerName(name)));
-    const strikerOptions = battingSquadNames.filter(
-      (name) => !nonStrikerInput || normalizePlayerName(name) !== normalizePlayerName(nonStrikerInput)
+    const battingSquadList = battingTeam.players
+      .map((p) => ({
+        name: p.name,
+        isOut: dismissedBatterSet.has(normalizePlayerName(p.name))
+      }))
+      .filter((item) => Boolean(item.name));
+    const strikerOptions = battingSquadList.filter(
+      (item) => !nonStrikerInput || normalizePlayerName(item.name) !== normalizePlayerName(nonStrikerInput)
     );
-    const nonStrikerOptions = battingSquadNames.filter(
-      (name) => !strikerInput || normalizePlayerName(name) !== normalizePlayerName(strikerInput)
+    const nonStrikerOptions = battingSquadList.filter(
+      (item) => !strikerInput || normalizePlayerName(item.name) !== normalizePlayerName(strikerInput)
     );
     const bowlingSquadNames = bowlingTeam.players.map((p) => p.name).filter(Boolean);
 
@@ -3808,6 +3813,10 @@ function GcettsTournamentApp() {
                     value={strikerInput}
                     onChange={(e) => {
                       const val = e.target.value;
+                      if (val && dismissedBatterSet.has(normalizePlayerName(val))) {
+                        showToast(`${val} is already OUT and cannot bat again!`, 'error');
+                        return;
+                      }
                       setStrikerInput(val);
                       if (val && normalizePlayerName(val) === normalizePlayerName(nonStrikerInput)) {
                         setNonStrikerInput('');
@@ -3818,12 +3827,44 @@ function GcettsTournamentApp() {
                     <option value="">-- Select Striker --</option>
                     {strikerInput &&
                       !dismissedBatterSet.has(normalizePlayerName(strikerInput)) &&
-                      !strikerOptions.includes(strikerInput) && (
+                      !strikerOptions.some((o) => o.name === strikerInput) && (
                         <option value={strikerInput}>{strikerInput} (Custom)</option>
                       )}
-                    {strikerOptions.map((pName, idx) => (
-                      <option key={`${pName}-${idx}`} value={pName}>
-                        {idx + 1}. {pName}
+                    {strikerOptions.map((item, idx) => (
+                      <option key={`${item.name}-${idx}`} value={item.name} disabled={item.isOut}>
+                        {idx + 1}. {item.name} {item.isOut ? '(OUT)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                    Non-Striker ({battingTeam.name})
+                  </label>
+                  <select
+                    value={nonStrikerInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && dismissedBatterSet.has(normalizePlayerName(val))) {
+                        showToast(`${val} is already OUT and cannot bat again!`, 'error');
+                        return;
+                      }
+                      setNonStrikerInput(val);
+                      if (val && normalizePlayerName(val) === normalizePlayerName(strikerInput)) {
+                        setStrikerInput('');
+                      }
+                    }}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                  >
+                    <option value="">-- Select Non-Striker --</option>
+                    {nonStrikerInput &&
+                      !dismissedBatterSet.has(normalizePlayerName(nonStrikerInput)) &&
+                      !nonStrikerOptions.some((o) => o.name === nonStrikerInput) && (
+                        <option value={nonStrikerInput}>{nonStrikerInput} (Custom)</option>
+                      )}
+                    {nonStrikerOptions.map((item, idx) => (
+                      <option key={`${item.name}-${idx}`} value={item.name} disabled={item.isOut}>
+                        {idx + 1}. {item.name} {item.isOut ? '(OUT)' : ''}
                       </option>
                     ))}
                   </select>
@@ -3859,11 +3900,18 @@ function GcettsTournamentApp() {
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-400">
                     Current Bowler ({bowlingTeam.name}) *
+                    {!bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0 && (
+                      <span className="ml-1.5 text-amber-400">(Over complete — select next bowler)</span>
+                    )}
                   </label>
                   <select
                     value={bowlerInput}
                     onChange={(e) => setBowlerInput(e.target.value)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-sky-400"
+                    className={`w-full rounded-xl border bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-sky-400 ${
+                      !bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0
+                        ? 'border-amber-400 ring-1 ring-amber-400/40'
+                        : 'border-slate-700'
+                    }`}
                   >
                     <option value="">-- Select Bowler --</option>
                     {bowlerInput && !bowlingSquadNames.includes(bowlerInput) && (
@@ -4565,7 +4613,7 @@ function GcettsTournamentApp() {
                   GCETTS <span className="text-emerald-400">CRICKET</span>
                 </div>
                 <div className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Serampore • 8-Over Tournament
+                  GCETTS Cricket Tournament
                 </div>
               </div>
             </button>
@@ -4685,17 +4733,10 @@ function GcettsTournamentApp() {
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-slate-400">Who is Out?</label>
-                <select
-                  value={wicketOutPlayer}
-                  onChange={(e) => setWicketOutPlayer(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white outline-none"
-                >
-                  <option value="striker">Striker ({currentInnings.striker || 'Current'})</option>
-                  {currentInnings.nonStriker && (
-                    <option value="nonStriker">Non-Striker ({currentInnings.nonStriker})</option>
-                  )}
-                </select>
+                <label className="mb-1 block font-bold text-slate-400">Batter Dismissed (Striker)</label>
+                <div className="w-full rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2.5 font-black text-rose-200">
+                  {currentInnings.striker || 'Current Striker'} (OUT)
+                </div>
               </div>
 
               {['Caught', 'Run Out', 'Stumped'].includes(wicketType) && (
@@ -4720,27 +4761,42 @@ function GcettsTournamentApp() {
                 <label className="mb-1 block font-bold text-slate-400">New Batter Coming In</label>
                 <select
                   value={nextBatterInput}
-                  onChange={(e) => setNextBatterInput(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const norm = normalizePlayerName(val);
+                    const isOut = Object.entries(currentInnings.batters || {}).some(
+                      ([bName, st]) => normalizePlayerName(bName) === norm && Boolean(st?.isOut)
+                    );
+                    if (val && isOut) {
+                      showToast(`${val} is already OUT!`, 'error');
+                      return;
+                    }
+                    setNextBatterInput(val);
+                  }}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white outline-none"
                 >
                   <option value="">-- Select Next Batter --</option>
                   {battingTeam.players
                     .filter((p) => {
                       const norm = normalizePlayerName(p.name);
-                      const isAlreadyOut = Boolean(currentInnings.batters?.[p.name]?.isOut) ||
-                        Object.entries(currentInnings.batters || {}).some(
-                          ([bName, st]) => normalizePlayerName(bName) === norm && Boolean(st?.isOut)
-                        );
                       const isCurrentlyAtCrease =
                         norm === normalizePlayerName(currentInnings.striker) ||
                         norm === normalizePlayerName(currentInnings.nonStriker);
-                      return !isAlreadyOut && !isCurrentlyAtCrease;
+                      return !isCurrentlyAtCrease;
                     })
-                    .map((p, idx) => (
-                      <option key={`${p.name}-${idx}`} value={p.name}>
-                        {idx + 1}. {p.name}
-                      </option>
-                    ))}
+                    .map((p, idx) => {
+                      const norm = normalizePlayerName(p.name);
+                      const isAlreadyOut =
+                        Boolean(currentInnings.batters?.[p.name]?.isOut) ||
+                        Object.entries(currentInnings.batters || {}).some(
+                          ([bName, st]) => normalizePlayerName(bName) === norm && Boolean(st?.isOut)
+                        );
+                      return (
+                        <option key={`${p.name}-${idx}`} value={p.name} disabled={isAlreadyOut}>
+                          {idx + 1}. {p.name} {isAlreadyOut ? '(OUT)' : ''}
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
             </div>
@@ -4761,7 +4817,7 @@ function GcettsTournamentApp() {
                     isWicket: true,
                     dismissalKind: wicketType,
                     fielder: wicketFielder.trim(),
-                    outSlot: wicketOutPlayer,
+                    outSlot: 'striker',
                     newBatter: nextBatterInput.trim()
                   });
                   setWicketModalOpen(false);
@@ -4787,9 +4843,9 @@ function GcettsTournamentApp() {
             className="w-full max-w-sm rounded-3xl border border-rose-500/40 bg-slate-900 p-5 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-black text-rose-400">Reset Whole Match?</h3>
+            <h3 className="text-base font-black text-rose-400">Reset Match, Score & Points?</h3>
             <p className="mt-2 text-xs text-slate-300">
-              This resets both innings of the current match back to <strong>0/0 (0.0 ov)</strong> and clears current ball-by-ball commentary. Your Teams A–E squads, completed tournament history, and Admin PIN will stay saved.
+              This resets the match score to <strong>0/0 (0.0 ov)</strong> and clears the <strong>Points Table & match history</strong> back to zero. Your Teams A–E squads and saved Admin PIN will stay intact.
             </p>
             <div className="mt-5 flex gap-2">
               <button
@@ -4804,7 +4860,7 @@ function GcettsTournamentApp() {
                 onClick={handleResetCurrentMatchOnly}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
-                Reset Match
+                Reset Match & Points
               </button>
             </div>
           </div>
