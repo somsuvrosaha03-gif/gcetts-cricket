@@ -11,6 +11,7 @@
       const [confirmMatchResetModal, setConfirmMatchResetModal] = useState(false);
       const [squadSavedBanner, setSquadSavedBanner] = useState('');
       const [newGameBanner, setNewGameBanner] = useState('');
+      const [autoLaunchFullScreenOnNewGame, setAutoLaunchFullScreenOnNewGame] = useState(false);
 
       const showToast = (msg, type = 'info') => {
 // ... existing code ...
@@ -59,10 +60,18 @@
         setStrikerInput('');
         setNonStrikerInput('');
         setBowlerInput('');
+        setActivePopup(fresh.lastEvent);
         setNewGameBanner(
-          `New Game "${fresh.title}" is now LIVE across the Live Section, Scorecard & Stadium Mode!`
+          `New Game "${fresh.title}" is now LIVE across the Live Section, Scorecard & Stadium Full-Screen Mode!`
         );
-        showToast('New Game is LIVE! Select opening batters & bowler or preview Live Stadium.', 'success');
+
+        if (autoLaunchFullScreenOnNewGame) {
+          setActivePage('live');
+          setIsStadiumFullScreen(true);
+          showToast('New Game is LIVE in Stadium Full-Screen Mode!', 'success');
+        } else {
+          showToast('New Game is LIVE! Select opening batters & bowler or launch Live Stadium.', 'success');
+        }
       };
 
       const triggerDemoDeliveryPopup = (type) => {
@@ -254,6 +263,15 @@
                       <PlayIcon className="h-4 w-4" />
                       Start New Game Now
                     </button>
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#fb8500]/35 bg-[#1a121d] px-3.5 py-2.5 text-xs font-bold text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={autoLaunchFullScreenOnNewGame}
+                        onChange={(e) => setAutoLaunchFullScreenOnNewGame(e.target.checked)}
+                        className="h-4 w-4 accent-[#fb8500]"
+                      />
+                      <span>Auto-open Stadium Full-Screen Mode on start</span>
+                    </label>
                     <button
                       type="button"
                       onClick={() => setAdminSubTab('scorer')}
