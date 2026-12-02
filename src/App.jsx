@@ -823,55 +823,10 @@ const CricketStadium = ({
         </div>
       </div>
 
-      {/* FULL-SCREEN TOP SCORE & ACTIVE PLAYERS BROADCAST STRIP */}
-      {isFullScreen && (
-        <div className="my-2 grid grid-cols-1 gap-2 rounded-2xl border border-slate-800 bg-slate-900/95 p-3 shadow-xl sm:grid-cols-3">
-          <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-slate-950/90 px-3.5 py-2">
-            <div>
-              <div className="text-[10px] font-black uppercase text-emerald-400">{battingTeamName}</div>
-              <div className="text-xl font-black text-white sm:text-2xl">{scoreSummary}</div>
-            </div>
-            <div className="text-right">
-              <div className="text-[10px] font-bold uppercase text-slate-400">OVERS</div>
-              <div className="text-sm font-black text-emerald-300">{oversSummary}</div>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-950/90 px-3.5 py-2 text-xs">
-            <div className="text-[10px] font-black uppercase text-emerald-400">BATTING AT CREASE</div>
-            <div className="mt-0.5 flex items-center justify-between font-bold text-white">
-              <span className="truncate">{striker || 'Not assigned'} ★</span>
-              <span className="font-mono text-emerald-300">
-                {strikerStats?.runs ?? 0}({strikerStats?.balls ?? 0})
-              </span>
-            </div>
-            <div className="mt-0.5 flex items-center justify-between text-slate-300">
-              <span className="truncate">{nonStriker || 'Not assigned'}</span>
-              <span className="font-mono text-slate-400">
-                {nonStrikerStats?.runs ?? 0}({nonStrikerStats?.balls ?? 0})
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-950/90 px-3.5 py-2 text-xs">
-            <div className="text-[10px] font-black uppercase text-sky-400">BOWLING ({bowlingTeamName})</div>
-            <div className="mt-0.5 flex items-center justify-between font-bold text-white">
-              <span className="truncate">{bowler || 'Not assigned'}</span>
-              <span className="font-mono text-rose-400">
-                {bowlerStats?.wickets ?? 0}/{bowlerStats?.runs ?? 0}
-              </span>
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-slate-400">
-              Overs: {formatOvers(bowlerStats?.balls)} • Dots: {bowlerStats?.dots ?? 0}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* CRICKET STADIUM FIELD VIEW */}
       <div
         className={`relative select-none bg-slate-950 ${
-          isFullScreen ? 'flex-1 w-full overflow-hidden rounded-2xl border border-slate-800' : 'aspect-[16/9] w-full'
+          isFullScreen ? 'mt-2 flex-1 w-full overflow-hidden rounded-2xl border border-slate-800' : 'aspect-[16/9] w-full'
         }`}
       >
         <svg viewBox="0 0 800 450" className="h-full w-full" preserveAspectRatio="xMidYMid meet">
@@ -1140,6 +1095,24 @@ const CricketStadium = ({
                   {activePopup.subtitle}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* FULL-SCREEN BOTTOM-RIGHT COMPACT SCORE, WICKETS & BOWLERS CORNER BUG */}
+        {isFullScreen && (
+          <div className="pointer-events-none absolute bottom-3 right-3 z-20 rounded-2xl border border-emerald-400/50 bg-slate-950/90 px-3.5 py-2.5 text-right shadow-2xl backdrop-blur-md sm:bottom-4 sm:right-4 sm:px-4 sm:py-3">
+            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
+              {battingTeamName}
+            </div>
+            <div className="mt-0.5 font-mono text-2xl font-black leading-none text-white sm:text-3xl">
+              {scoreSummary}
+            </div>
+            <div className="mt-1 text-[11px] font-bold text-slate-300">
+              {oversSummary}
+            </div>
+            <div className="mt-0.5 text-[10px] font-extrabold uppercase tracking-wide text-sky-300">
+              Bowlers Used: {bowlerStats?.bowlersCount ?? 0}
             </div>
           </div>
         )}
@@ -3096,7 +3069,10 @@ function GcettsTournamentApp() {
           bowler={currentInnings.bowler}
           strikerStats={strikerStats}
           nonStrikerStats={nonStrikerStats}
-          bowlerStats={bowlerStats}
+          bowlerStats={{
+            ...(bowlerStats || {}),
+            bowlersCount: (currentInnings.bowlingOrder || []).length
+          }}
           scoreSummary={`${currentInnings.runs}/${currentInnings.wickets}`}
           oversSummary={`${formatOvers(currentInnings.legalBalls)} / ${match.oversLimit} ov`}
           battingColor={battingTeam.color}
