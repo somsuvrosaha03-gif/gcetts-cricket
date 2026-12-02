@@ -2291,9 +2291,7 @@ function GcettsTournamentApp() {
     };
   }, []);
 
-  // Public pages are VIEWERS only. The non-public admin page owns the host room.
-  // This prevents a public tab from claiming the room first or sending stale local data
-  // back to the admin device and overwriting the live match.
+  // Load PeerJS dynamically & establish automatic two-way sync on deployed domains
   useEffect(() => {
     if (isSandboxedEnvironment()) {
       setPeerStatus('offline');
@@ -2301,30 +2299,23 @@ function GcettsTournamentApp() {
     }
 
     let cancelled = false;
-    let reconnectTimer = null;
     const targetRoomId = initialAccess.hostPeerId || MASTER_LIVE_PEER_ID;
-    const isPublicClient = initialAccess.isPublicLocked;
 
     const cleanupPeer = () => {
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      try { if (hostConnRef.current) hostConnRef.current.close(); } catch (e) {}
-      try { if (peerInstanceRef.current) peerInstanceRef.current.destroy(); } catch (e) {}
+      try {
+        if (hostConnRef.current) hostConnRef.current.close();
+      } catch (e) {}
+      try {
+        if (peerInstanceRef.current) peerInstanceRef.current.destroy();
+      } catch (e) {}
       hostConnRef.current = null;
       peerInstanceRef.current = null;
       viewerConnectionsRef.current = [];
     };
 
-    const scheduleViewerReconnect = () => {
-      if (cancelled || !isPublicClient) return;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(connectAsViewer, 2500);
-    };
-
     const connectAsViewer = () => {
-      if (cancelled || !isPublicClient || typeof window.Peer === 'undefined') return;
-      try { if (peerInstanceRef.current) peerInstanceRef.current.destroy(); } catch (e) {}
-      peerInstanceRef.current = null;
-      hostConnRef.current = null;
+      if (cancelled || typeof window.Peer === 'undefined') return;
+      cleanupPeer();
       setPeerStatus('connecting');
       const clientPeer = new window.Peer();
       peerInstanceRef.current = clientPeer;
@@ -2334,11 +2325,17 @@ function GcettsTournamentApp() {
         const conn = clientPeer.connect(targetRoomId, { reliable: true });
         hostConnRef.current = conn;
         conn.on('open', () => {
-          if (!cancelled) setPeerStatus('connected');
-          // The admin host is authoritative; discard any stale device-local timestamp
-          // so its first snapshot is accepted even if this viewer had newer local data.
-          lastSyncTimestampRef.current = 0;
-          // Deliberately do not send local/public state to the admin host.
+          if (cancelled) return;
+          setPeerStatus('connected');
+          if (latestPayloadRef.current && lastSyncTimestampRef.current > 0) {
+            try {
+              conn.send({
+                type: 'GCETTS_STATE_SYNC',
+                updatedAt: lastSyncTimestampRef.current,
+                data: latestPayloadRef.current
+              });
+            } catch (e) {}
+          }
         });
         conn.on('data', (msg) => {
           if (msg?.type === 'GCETTS_STATE_SYNC' && msg.data) {
@@ -2347,24 +2344,22 @@ function GcettsTournamentApp() {
         });
         conn.on('close', () => {
           if (!cancelled) setPeerStatus('offline');
-          scheduleViewerReconnect();
         });
         conn.on('error', () => {
           if (!cancelled) setPeerStatus('offline');
-          scheduleViewerReconnect();
         });
       });
+
       clientPeer.on('error', () => {
         if (!cancelled) setPeerStatus('offline');
-        scheduleViewerReconnect();
       });
     };
 
-    const connectAsAdminHost = () => {
-      if (cancelled || isPublicClient || typeof window.Peer === 'undefined') return;
-      try { if (peerInstanceRef.current) peerInstanceRef.current.destroy(); } catch (e) {}
-      peerInstanceRef.current = null;
+    const initAutoSyncMesh = () => {
+      if (cancelled || typeof window.Peer === 'undefined') return;
+      cleanupPeer();
       setPeerStatus('connecting');
+
       const hostPeer = new window.Peer(targetRoomId);
       peerInstanceRef.current = hostPeer;
 
@@ -2372,64 +2367,82 @@ function GcettsTournamentApp() {
         if (cancelled) return;
         setLivePeerId(id);
         setPeerStatus('broadcasting');
-        if (latestPayloadRef.current) {
-          broadcastStateEverywhere(latestPayloadRef.current, lastSyncTimestampRef.current || Date.now());
-        }
       });
+
       hostPeer.on('connection', (conn) => {
         viewerConnectionsRef.current.push(conn);
-        const updateViewerCount = () => setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
+        const updateViewerCount = () => {
+          setConnectedViewersCount(viewerConnectionsRef.current.filter((c) => c.open).length);
+        };
         conn.on('open', () => {
           updateViewerCount();
           if (latestPayloadRef.current) {
             try {
-              conn.send({ type: 'GCETTS_STATE_SYNC', updatedAt: lastSyncTimestampRef.current || Date.now(), data: latestPayloadRef.current });
+              conn.send({
+                type: 'GCETTS_STATE_SYNC',
+                updatedAt: lastSyncTimestampRef.current || Date.now(),
+                data: latestPayloadRef.current
+              });
             } catch (e) {}
           }
         });
-        // Public clients are read-only: ignore any data sent from them.
+        conn.on('data', (msg) => {
+          if (msg?.type === 'GCETTS_STATE_SYNC' && msg.data) {
+            const incomingTs = msg.updatedAt || Date.now();
+            applyIncomingSyncData(msg.data, incomingTs);
+            viewerConnectionsRef.current.forEach((otherConn) => {
+              if (otherConn !== conn && otherConn.open) {
+                try {
+                  otherConn.send({ type: 'GCETTS_STATE_SYNC', updatedAt: incomingTs, data: msg.data });
+                } catch (e) {}
+              }
+            });
+          }
+        });
         conn.on('close', () => {
           viewerConnectionsRef.current = viewerConnectionsRef.current.filter((c) => c !== conn);
           updateViewerCount();
         });
       });
-      hostPeer.on('error', () => {
-        if (!cancelled) setPeerStatus('offline');
+
+      hostPeer.on('error', (err) => {
+        if (cancelled) return;
+        if (err?.type === 'unavailable-id') {
+          connectAsViewer();
+        } else {
+          setPeerStatus('offline');
+        }
       });
     };
 
-    const initialize = () => {
-      if (cancelled || typeof window.Peer === 'undefined') return;
-      if (isPublicClient) connectAsViewer();
-      else connectAsAdminHost();
-    };
-
     if (typeof window.Peer !== 'undefined') {
-      initialize();
+      initAutoSyncMesh();
     } else {
       const existingScript = document.querySelector('script[data-peerjs-cdn="true"]');
       if (existingScript) {
-        existingScript.addEventListener('load', initialize, { once: true });
+        existingScript.addEventListener('load', initAutoSyncMesh);
       } else {
         const script = document.createElement('script');
         script.src = 'https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js';
         script.async = true;
         script.dataset.peerjsCdn = 'true';
-        script.onload = initialize;
+        script.onload = initAutoSyncMesh;
         script.onerror = () => setPeerStatus('offline');
         document.head.appendChild(script);
       }
     }
 
     const handleVisibilityOrOnline = () => {
-      if (document.visibilityState !== 'visible') return;
-      const peerObj = peerInstanceRef.current;
-      if (!peerObj || peerObj.destroyed || peerObj.disconnected || (isPublicClient && (!hostConnRef.current || !hostConnRef.current.open))) {
-        initialize();
-      } else if (!isPublicClient && latestPayloadRef.current) {
-        broadcastStateEverywhere(latestPayloadRef.current, lastSyncTimestampRef.current || Date.now());
+      if (document.visibilityState === 'visible') {
+        const peerObj = peerInstanceRef.current;
+        if (!peerObj || peerObj.destroyed || peerObj.disconnected) {
+          initAutoSyncMesh();
+        } else if (latestPayloadRef.current) {
+          broadcastStateEverywhere(latestPayloadRef.current, lastSyncTimestampRef.current || Date.now());
+        }
       }
     };
+
     window.addEventListener('online', handleVisibilityOrOnline);
     document.addEventListener('visibilitychange', handleVisibilityOrOnline);
 
@@ -2439,7 +2452,7 @@ function GcettsTournamentApp() {
       document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
       cleanupPeer();
     };
-  }, [initialAccess.hostPeerId, initialAccess.isPublicLocked]);
+  }, [initialAccess.hostPeerId]);
 
   const startLiveBroadcast = () => {
     if (isSandboxedEnvironment()) {
