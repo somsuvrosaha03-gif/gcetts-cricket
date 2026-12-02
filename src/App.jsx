@@ -1645,8 +1645,11 @@ function GcettsTournamentApp() {
       isApplyingRemoteSyncRef.current = true;
       if (incomingData.updatedAt) lastSyncTimestampRef.current = incomingData.updatedAt;
       if (incomingData.teams) setTeams(incomingData.teams);
-      if (incomingData.match) setMatch(incomingData.match);
-      if (incomingData.history) setHistory(incomingData.history);
+      if (incomingData.match) {
+        setMatch(incomingData.match);
+        setScorecardInningsIdx(incomingData.match.currentInningsIndex || 0);
+      }
+      if (Array.isArray(incomingData.history)) setHistory(incomingData.history);
       if (incomingData.playerAwards) setPlayerAwards(incomingData.playerAwards);
       if (typeof incomingData.customLogoUrl === 'string') setCustomLogoUrl(incomingData.customLogoUrl);
     };
@@ -2599,7 +2602,24 @@ function GcettsTournamentApp() {
     setNonStrikerInput('');
     setBowlerInput('');
     setConfirmMatchResetModal(false);
-    showToast('Match score & Points Table reset to 0! Squads & PIN kept intact.', 'success');
+
+    const resetTs = Date.now();
+    lastSyncTimestampRef.current = resetTs;
+    const cleanBundle = {
+      teams,
+      match: fresh,
+      history: [],
+      playerAwards: {},
+      adminPin,
+      customLogoUrl,
+      updatedAt: resetTs
+    };
+    try {
+      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(cleanBundle));
+    } catch (e) {}
+    broadcastStateEverywhere(cleanBundle);
+
+    showToast('Match, Scorecard & Points Table reset to 0! Squads & PIN kept intact.', 'success');
   };
 
   const handleExportPdfScoreSheet = () => {
@@ -2693,7 +2713,7 @@ function GcettsTournamentApp() {
 
           <div class="two-col">
             <div>
-              <div class="sub-header">Fall of Wickets</div>
+              <div class="sub-header">Bowling Figures</div>
               <table>
                 <thead>
                   <tr>
@@ -2709,7 +2729,7 @@ function GcettsTournamentApp() {
               </table>
             </div>
             <div>
-              <div className="sub-header">Fall of Wickets</div>
+              <div class="sub-header">Fall of Wickets</div>
               <table>
                 <thead>
                   <tr>
@@ -3871,34 +3891,6 @@ function GcettsTournamentApp() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-400">
-                    Non-Striker ({battingTeam.name})
-                  </label>
-                  <select
-                    value={nonStrikerInput}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNonStrikerInput(val);
-                      if (val && normalizePlayerName(val) === normalizePlayerName(strikerInput)) {
-                        setStrikerInput('');
-                      }
-                    }}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-emerald-400"
-                  >
-                    <option value="">-- Select Non-Striker --</option>
-                    {nonStrikerInput &&
-                      !dismissedBatterSet.has(normalizePlayerName(nonStrikerInput)) &&
-                      !nonStrikerOptions.includes(nonStrikerInput) && (
-                        <option value={nonStrikerInput}>{nonStrikerInput} (Custom)</option>
-                      )}
-                    {nonStrikerOptions.map((pName, idx) => (
-                      <option key={`${pName}-${idx}`} value={pName}>
-                        {idx + 1}. {pName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-400">
                     Current Bowler ({bowlingTeam.name}) *
                     {!bowlerInput && currentInnings.legalBalls > 0 && currentInnings.legalBalls % 6 === 0 && (
                       <span className="ml-1.5 text-amber-400">(Over complete — select next bowler)</span>
@@ -4892,12 +4884,35 @@ function GcettsTournamentApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setTeams(cloneOfficialTeams());
-                  setMatch(createInitialMatch('A', 'B', 8));
+                  const freshTeams = cloneOfficialTeams();
+                  const freshMatch = createInitialMatch('A', 'B', 8);
+                  setTeams(freshTeams);
+                  setMatch(freshMatch);
                   setHistory([]);
                   setPlayerAwards({});
+                  setScorecardInningsIdx(0);
+                  setStrikerInput('');
+                  setNonStrikerInput('');
+                  setBowlerInput('');
                   setConfirmResetModal(false);
-                  showToast('Match & squads reset cleanly!', 'success');
+
+                  const resetTs = Date.now();
+                  lastSyncTimestampRef.current = resetTs;
+                  const cleanBundle = {
+                    teams: freshTeams,
+                    match: freshMatch,
+                    history: [],
+                    playerAwards: {},
+                    adminPin,
+                    customLogoUrl,
+                    updatedAt: resetTs
+                  };
+                  try {
+                    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(cleanBundle));
+                  } catch (e) {}
+                  broadcastStateEverywhere(cleanBundle);
+
+                  showToast('Match, Scorecard, Points Table & squads reset cleanly!', 'success');
                 }}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
