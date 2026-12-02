@@ -951,9 +951,21 @@ const CricketStadium = ({
   return (
     <div
       ref={stadiumContainerRef}
+      style={
+        isFullScreen
+          ? {
+              height: '100dvh',
+              width: '100vw',
+              paddingTop: 'env(safe-area-inset-top, 0px)',
+              paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              paddingLeft: 'env(safe-area-inset-left, 0px)',
+              paddingRight: 'env(safe-area-inset-right, 0px)'
+            }
+          : undefined
+      }
       className={
         isFullScreen
-          ? 'fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-slate-950'
+          ? 'fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-slate-950'
           : 'relative w-full overflow-hidden rounded-2xl border border-[#fb8500]/35 bg-slate-950 shadow-2xl'
       }
     >
@@ -986,14 +998,14 @@ const CricketStadium = ({
 
       {/* CRICKET STADIUM FIELD & CROWD GALLERY VIEW */}
       <div
-        className={`relative select-none bg-slate-950 ${
-          isFullScreen ? 'h-full w-full' : 'aspect-[16/9] w-full'
+        className={`relative flex select-none items-center justify-center bg-slate-950 ${
+          isFullScreen ? 'h-full w-full flex-1' : 'aspect-[16/9] w-full'
         }`}
       >
         <svg
           viewBox="0 0 800 450"
           className="h-full w-full"
-          preserveAspectRatio={isFullScreen ? 'xMidYMid slice' : 'xMidYMid meet'}
+          preserveAspectRatio="xMidYMid meet"
         >
           <defs>
             <radialGradient id="stadiumNightSky" cx="50%" cy="45%" r="65%">
@@ -1242,22 +1254,16 @@ const CricketStadium = ({
             </text>
 
             {/* BOWLER CARD */}
-            <rect x="436" y="250" width="246" height="42" rx="9" fill="#020617" fillOpacity="0.94" stroke="#ffb703" strokeWidth="2" />
-            <text x="448" y="266" fontSize="9.5" fontWeight="900" fill="#fb8500">
-              BOWLER • {bowlerStats?.wickets ?? 0}W - {bowlerStats?.runs ?? 0}R
-            </text>
-            <text x="448" y="284" fontSize="13.5" fontWeight="900" fill="#ffffff">
-              {(bowler || 'Select Bowler').slice(0, 22)}
-            </text>
-          </g>
-        </svg>
-
-        {/* FULL-SCREEN TOP-RIGHT FLOATING EXIT BUTTON */}
+        {/* FULL-SCREEN TOP-RIGHT FLOATING EXIT BUTTON (MOBILE SAFE-AREA AWARE) */}
         {isFullScreen && (
           <button
             type="button"
             onClick={toggleFullScreen}
-            className="absolute right-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-[#ffb703]/60 bg-slate-950/90 px-3.5 py-2 text-[11px] font-black uppercase text-[#ffb703] shadow-2xl backdrop-blur-md transition hover:bg-[#fb8500] hover:text-slate-950 sm:right-5 sm:top-5"
+            style={{
+              top: 'calc(0.75rem + env(safe-area-inset-top, 0px))',
+              right: 'calc(0.75rem + env(safe-area-inset-right, 0px))'
+            }}
+            className="fixed z-30 inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#ffb703]/70 bg-slate-950/90 px-3.5 py-2 text-[11px] font-black uppercase text-[#ffb703] shadow-2xl backdrop-blur-md transition active:scale-95 hover:bg-[#fb8500] hover:text-slate-950 sm:px-4"
           >
             <MinimizeIcon className="h-3.5 w-3.5" />
             <span>Exit Full Screen</span>
@@ -1268,23 +1274,23 @@ const CricketStadium = ({
         {activePopup && popupUi && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
             <div
-              className={`gcetts-pop-banner relative w-full max-w-sm overflow-hidden rounded-3xl border bg-slate-950/88 backdrop-blur-xl sm:max-w-md ${popupUi.ring}`}
+              className={`gcetts-pop-banner relative w-full max-w-[290px] overflow-hidden rounded-3xl border bg-slate-950/90 backdrop-blur-xl sm:max-w-md ${popupUi.ring}`}
             >
               <div className={`h-1.5 w-full bg-gradient-to-r ${popupUi.topBar}`} />
-              <div className="px-6 py-5 text-center sm:px-8 sm:py-6">
+              <div className="px-5 py-4 text-center sm:px-8 sm:py-6">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] ${popupUi.pill}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] sm:text-[10px] ${popupUi.pill}`}
                 >
                   <span className="h-1.5 w-1.5 animate-ping rounded-full bg-current" />
                   {popupUi.badge}
                 </span>
                 <div
-                  className={`mt-2.5 text-3xl font-black tracking-tight drop-shadow-sm sm:text-5xl ${popupUi.headlineColor}`}
+                  className={`mt-2 text-2xl font-black tracking-tight drop-shadow-sm sm:text-5xl ${popupUi.headlineColor}`}
                 >
                   {popupUi.headline}
                 </div>
                 {activePopup.subtitle && (
-                  <div className="mt-1.5 text-xs font-semibold text-slate-200 sm:text-sm">
+                  <div className="mt-1 text-[11px] font-semibold text-slate-200 sm:text-sm">
                     {activePopup.subtitle}
                   </div>
                 )}
@@ -1298,17 +1304,23 @@ const CricketStadium = ({
 
         {/* FULL-SCREEN BOTTOM-RIGHT COMPACT SCORE, WICKETS & BOWLERS CORNER BUG */}
         {isFullScreen && (
-          <div className="pointer-events-none absolute bottom-3 right-3 z-20 rounded-2xl border border-[#fb8500]/70 bg-slate-950/90 px-4 py-3 text-right shadow-2xl backdrop-blur-xl sm:bottom-5 sm:right-5 sm:px-5 sm:py-3.5">
-            <div className="text-[11px] font-black uppercase tracking-wider text-[#ffb703]">
+          <div
+            style={{
+              bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+              right: 'calc(0.75rem + env(safe-area-inset-right, 0px))'
+            }}
+            className="pointer-events-none fixed z-20 rounded-2xl border border-[#fb8500]/70 bg-slate-950/90 px-3.5 py-2.5 text-right shadow-2xl backdrop-blur-xl sm:px-5 sm:py-3.5"
+          >
+            <div className="text-[10px] font-black uppercase tracking-wider text-[#ffb703] sm:text-[11px]">
               {battingTeamName}
             </div>
-            <div className="mt-0.5 font-mono text-2xl font-black leading-none text-white sm:text-4xl">
+            <div className="mt-0.5 font-mono text-xl font-black leading-none text-white sm:text-4xl">
               {scoreSummary}
             </div>
-            <div className="mt-1 text-xs font-bold text-slate-200">
+            <div className="mt-1 text-[11px] font-bold text-slate-200 sm:text-xs">
               {oversSummary}
             </div>
-            <div className="mt-0.5 text-[11px] font-extrabold uppercase tracking-wide text-[#fb8500]">
+            <div className="mt-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#fb8500] sm:text-[11px]">
               Bowlers Used: {bowlerStats?.bowlersCount ?? 0}
             </div>
           </div>
