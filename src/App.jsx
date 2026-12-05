@@ -3284,6 +3284,54 @@ function GcettsTournamentApp() {
   };
 
   const handleResetCurrentMatchOnly = () => {
+    // If this live match was created from the "Start New Match" flow, treat
+    // Reset Current Match as cancelling that new match and restore the exact
+    // match/history snapshot that was active immediately before it started.
+    // This prevents a cancelled match from replacing the previous live view or
+    // scorecard, and syncs the rollback to every connected device.
+    const rollbackSnapshot = match?.rollbackSnapshot;
+    if (rollbackSnapshot?.previousMatch) {
+      const restoredMatch = rollbackSnapshot.previousMatch;
+      const restoredHistory = Array.isArray(rollbackSnapshot.history)
+        ? rollbackSnapshot.history
+        : history.filter((item) => item?.id !== restoredMatch.id);
+      const restoredAwards = rollbackSnapshot.playerAwards || {};
+      const nowTs = Date.now();
+      const snapshotData = {
+        teams,
+        match: restoredMatch,
+        history: restoredHistory,
+        playerAwards: restoredAwards,
+        customLogoUrl
+      };
+
+      lastSyncTimestampRef.current = nowTs;
+      latestPayloadRef.current = snapshotData;
+      setMatch(restoredMatch);
+      setHistory(restoredHistory);
+      setPlayerAwards(restoredAwards);
+      setSelectedHistoryMatch(null);
+      setScorecardInningsIdx(0);
+      setStrikerInput('');
+      setNonStrikerInput('');
+      setBowlerInput('');
+      setActivePopup(null);
+      setConfirmMatchResetModal(false);
+
+      try {
+        localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({
+          ...snapshotData,
+          adminPin,
+          updatedAt: nowTs
+        }));
+      } catch (err) {
+        console.error('Could not persist cancelled-match rollback:', err);
+      }
+      broadcastStateEverywhere(snapshotData, nowTs);
+      showToast('New match cancelled. Previous match and scorecard restored.', 'success');
+      return;
+    }
+
     const t1Id = match.team1Id || currentInnings.battingTeamId || 'A';
     const t2Id = match.team2Id || currentInnings.bowlingTeamId || 'B';
     const tossWin = match.tossWinnerId || t1Id;
@@ -3353,6 +3401,17 @@ function GcettsTournamentApp() {
     fresh.tossDecision = setupTossDecision;
 
     const previousMatch = match;
+    // Keep a one-level rollback snapshot on the new live match. The prior
+    // match is copied without its own rollback metadata to avoid unbounded
+    // nested snapshots as the tournament progresses.
+    const previousMatchForRollback = { ...previousMatch };
+    delete previousMatchForRollback.rollbackSnapshot;
+    fresh.rollbackSnapshot = {
+      previousMatch: previousMatchForRollback,
+      history: [...history],
+      playerAwards: { ...playerAwards }
+    };
+
     let nextHistory = [...history];
     if (previousMatch?.id && Array.isArray(previousMatch.innings) && previousMatch.innings.length) {
       const hasAnyScore = previousMatch.innings.some((inn) =>
@@ -5900,7 +5959,9 @@ function GcettsTournamentApp() {
           >
             <h3 className="text-base font-black text-[#ffb703]">Reset Current Match?</h3>
             <p className="mt-2 text-xs text-slate-300">
-              This will reset only the current match back to 0/0 (0.0 ov). Previously saved match scorecards and history will remain untouched. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.
+              {match?.rollbackSnapshot?.previousMatch
+                ? 'This will cancel the newly started match and restore the exact previous match, including its live score and scorecard. The cancelled match will not be added to history. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.'
+                : 'This will reset only the current match back to 0/0 (0.0 ov). Previously saved match scorecards and history will remain untouched. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.'}
             </p>
             <div className="mt-5 flex gap-2">
               <button
@@ -5915,7 +5976,9 @@ function GcettsTournamentApp() {
                 onClick={handleResetCurrentMatchOnly}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
-                Yes, Reset Current Match
+                {match?.rollbackSnapshot?.previousMatch
+                  ? 'Cancel New Match & Restore Previous'
+                  : 'Yes, Reset Current Match'}
               </button>
             </div>
           </div>
