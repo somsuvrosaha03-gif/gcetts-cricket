@@ -3284,18 +3284,36 @@ function GcettsTournamentApp() {
   };
 
   const handleResetCurrentMatchOnly = () => {
-    // If this live match was created from the "Start New Match" flow, treat
-    // Reset Current Match as cancelling that new match and restore the exact
-    // match/history snapshot that was active immediately before it started.
-    // This prevents a cancelled match from replacing the previous live view or
-    // scorecard, and syncs the rollback to every connected device.
+    // Resetting a newly started match means CANCEL that match and return to
+    // the most recently completed match. Prefer the exact rollback snapshot;
+    // fall back to Match History for older saved states where rollbackSnapshot
+    // may be missing (for example, after an older app version was deployed).
     const rollbackSnapshot = match?.rollbackSnapshot;
-    if (rollbackSnapshot?.previousMatch) {
-      const restoredMatch = rollbackSnapshot.previousMatch;
-      const restoredHistory = Array.isArray(rollbackSnapshot.history)
-        ? rollbackSnapshot.history
-        : history.filter((item) => item?.id !== restoredMatch.id);
-      const restoredAwards = rollbackSnapshot.playerAwards || {};
+    const fallbackPrevious = history.find((item) =>
+      item?.id !== match?.id && item?.status === 'completed'
+    ) || history.find((item) => item?.id !== match?.id && item?.status === 'archived');
+    const previousToRestore = rollbackSnapshot?.previousMatch || fallbackPrevious;
+
+    if (previousToRestore) {
+      const restoredMatch = { ...previousToRestore };
+      delete restoredMatch.rollbackSnapshot;
+
+      // Restore the history snapshot, but always ensure the previous match is
+      // present. This protects against a race where match completion and
+      // starting the next match happen before React commits the history state.
+      let restoredHistory = Array.isArray(rollbackSnapshot?.history)
+        ? [...rollbackSnapshot.history]
+        : history.filter((item) => item?.id !== match?.id);
+      const restoredEntry = {
+        ...restoredMatch,
+        status: restoredMatch.status === 'completed' ? 'completed' : 'archived'
+      };
+      const restoredEntryExists = restoredHistory.some((item) => item?.id === restoredEntry.id);
+      restoredHistory = restoredEntryExists
+        ? restoredHistory.map((item) => item?.id === restoredEntry.id ? restoredEntry : item)
+        : [restoredEntry, ...restoredHistory];
+
+      const restoredAwards = rollbackSnapshot?.playerAwards || {};
       const nowTs = Date.now();
       const snapshotData = {
         teams,
@@ -3328,7 +3346,7 @@ function GcettsTournamentApp() {
         console.error('Could not persist cancelled-match rollback:', err);
       }
       broadcastStateEverywhere(snapshotData, nowTs);
-      showToast('New match cancelled. Previous match and scorecard restored.', 'success');
+      showToast('New match cancelled. Previous completed match and scorecard restored.', 'success');
       return;
     }
 
@@ -3401,18 +3419,9 @@ function GcettsTournamentApp() {
     fresh.tossDecision = setupTossDecision;
 
     const previousMatch = match;
-    // Keep a one-level rollback snapshot on the new live match. The prior
-    // match is copied without its own rollback metadata to avoid unbounded
-    // nested snapshots as the tournament progresses.
-    const previousMatchForRollback = { ...previousMatch };
-    delete previousMatchForRollback.rollbackSnapshot;
-    fresh.rollbackSnapshot = {
-      previousMatch: previousMatchForRollback,
-      history: [...history],
-      playerAwards: { ...playerAwards }
-    };
-
     let nextHistory = [...history];
+    let previousMatchForRollback = null;
+
     if (previousMatch?.id && Array.isArray(previousMatch.innings) && previousMatch.innings.length) {
       const hasAnyScore = previousMatch.innings.some((inn) =>
         Number(inn?.runs || 0) > 0 || Number(inn?.legalBalls || 0) > 0 || Number(inn?.wickets || 0) > 0
@@ -3426,7 +3435,19 @@ function GcettsTournamentApp() {
       nextHistory = exists
         ? nextHistory.map((item) => (item.id === archivedPrevious.id ? archivedPrevious : item))
         : [archivedPrevious, ...nextHistory];
+
+      // Store the exact previous match and the fully updated history together.
+      // The old code captured history BEFORE archiving this match, which could
+      // lose the completed match during a fast reset or stale state update.
+      previousMatchForRollback = { ...previousMatch };
+      delete previousMatchForRollback.rollbackSnapshot;
     }
+
+    fresh.rollbackSnapshot = previousMatchForRollback ? {
+      previousMatch: previousMatchForRollback,
+      history: [...nextHistory],
+      playerAwards: { ...playerAwards }
+    } : null;
 
     // Commit the archive + new active match as ONE complete sync snapshot.
     // This avoids broadcasting a new match without its updated history (or vice versa).
@@ -5959,8 +5980,8 @@ function GcettsTournamentApp() {
           >
             <h3 className="text-base font-black text-[#ffb703]">Reset Current Match?</h3>
             <p className="mt-2 text-xs text-slate-300">
-              {match?.rollbackSnapshot?.previousMatch
-                ? 'This will cancel the newly started match and restore the exact previous match, including its live score and scorecard. The cancelled match will not be added to history. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.'
+              {(match?.rollbackSnapshot?.previousMatch || history.some((item) => item?.id !== match?.id && item?.status === 'completed'))
+                ? 'This will cancel the newly started match and restore the most recently completed match, including its score and scorecard. The cancelled match will not be added to history. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.'
                 : 'This will reset only the current match back to 0/0 (0.0 ov). Previously saved match scorecards and history will remain untouched. Your Teams A-E squads and saved 6-digit Admin PIN will stay intact.'}
             </p>
             <div className="mt-5 flex gap-2">
@@ -5976,7 +5997,7 @@ function GcettsTournamentApp() {
                 onClick={handleResetCurrentMatchOnly}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
               >
-                {match?.rollbackSnapshot?.previousMatch
+                {(match?.rollbackSnapshot?.previousMatch || history.some((item) => item?.id !== match?.id && item?.status === 'completed'))
                   ? 'Cancel New Match & Restore Previous'
                   : 'Yes, Reset Current Match'}
               </button>
